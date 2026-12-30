@@ -1293,6 +1293,12 @@ def make_cs_gr_image(
         scale_mask = None
         print("No mask supplied to make_cs_gr_image; scaling will use unmasked segmentation region.")
 
+    # leave saturated pixels out of the continuum scale too
+    satfile = f"{tag}-saturated.fits"
+    if os.path.exists(satfile):
+        satmask = fits.getdata(satfile) > 0
+        scale_mask = satmask if scale_mask is None else (scale_mask | satmask)
+
     # ------------------------------------------------------------
     # Build/read g-r image. Do not apply HAPY mask here, to avoid
     # artificial discontinuities in the displayed CS-gr image.

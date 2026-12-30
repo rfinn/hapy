@@ -17,6 +17,7 @@ from pathlib import Path
 from hapy.imagetools.imutils import get_pixel_scale
 #from hapy.imagetools.imutils import calculate_background_photutils
 from hapy.imagetools.imutils import estimate_and_subtract_sky
+from hapy.imagetools.imutils import calculate_background_photutils, find_saturated_pixels
 from hapy.hatools.filter_transmission import (
     get_halpha_filtername,
     get_rband_filtername,
@@ -563,6 +564,7 @@ class CoaddImage:
         skycfg = skycfg or {}
         med = None
         std = None
+        raw_data = cutout_data
         if subtract_sky:
             cutout_data, med, std = estimate_and_subtract_sky(
                 cutout_data,
@@ -570,6 +572,19 @@ class CoaddImage:
                 subtract=subtract_sky,
                 **skycfg,
             )
+
+        # --------------------------------------------------
+        # Saturated pixels: zero weight, but bright in the coadd
+        # --------------------------------------------------
+        self.saturated = np.zeros(raw_data.shape, dtype=bool)
+        if wcut is not None and np.any(~(wcut > 0)):
+            if subtract_sky:
+                satmed, satstd = med, std
+            else:
+                _, satmed, satstd = calculate_background_photutils(
+                    raw_data, weightimage=wcut, **skycfg
+                )
+            self.saturated = find_saturated_pixels(raw_data, wcut, satmed, satstd)
 
         if output_name is None:
             base = os.path.basename(self.image_file).replace('.fits', '')
@@ -597,6 +612,7 @@ class CoaddImage:
         outheader["WGTCUTOK"] = (bool(weight_ok), "Central weight region valid")
         _safe_set_float_header(outheader, "WGTCNTR", weight_stats["center_weight"], "Central weight value")
         _safe_set_float_header(outheader, "WGTCFRAC", weight_stats["central_good_frac"], "Central good-weight fraction")
+        outheader["NSATPIX"] = (int(np.sum(self.saturated)), "Saturated pixels in cutout")
 
         if subtract_sky:
             parent_hdr = self.header
@@ -911,6 +927,25 @@ class HalphaImageSet:
         elif r_status != "ok":
             raise RuntimeError(f"Unknown R make_cutout status: {r_status}")
 
+
+        # --------------------------------------------------
+        # Saturated-pixel image: 1 = r, 2 = Halpha, 3 = both
+        # --------------------------------------------------
+        if r_status == "ok" and h_status == "ok":
+            sat_path = Path(f"{rootname}-saturated.fits")
+            saturated = (
+                self.r.saturated.astype(np.uint8) + 2 * self.h.saturated.astype(np.uint8)
+            )
+            if np.any(saturated):
+                sat_hdr = r_hdr.copy()
+                sat_hdr["SATMASK"] = (True, "1=saturated in r, 2=in Halpha, 3=both")
+                fits.PrimaryHDU(data=saturated, header=sat_hdr).writeto(
+                    sat_path, overwrite=True
+                )
+                print(f"Saturated-pixel image saved to {sat_path}")
+            elif sat_path.is_file():
+                # left over from an earlier run of get_cutouts
+                sat_path.unlink()
 
         # --------------------------------------------------
         # CS-ZP cutout: always build from R and Ha cutouts

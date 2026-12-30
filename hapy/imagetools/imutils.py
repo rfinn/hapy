@@ -219,9 +219,34 @@ def calculate_background_photutils(
     return float(mean), float(median), float(std)
 
 
+def find_saturated_pixels(data, weightimage, sky_median, sky_std, nsigma=5.0):
+    """
+    Return True for zero-weight pixels that still hold bright flux.
+
+    When every exposure is flagged as saturated at a pixel, the coadd keeps the
+    flux but gives it zero weight. Zero weight also marks chip gaps, seams and
+    missing data, so a pixel must be nonzero and more than nsigma above the sky
+    to count as saturated.
+    """
+    arr = np.asarray(data)
+
+    if weightimage is None or not (np.isfinite(sky_median) and np.isfinite(sky_std)):
+        return np.zeros(arr.shape, dtype=bool)
+
+    good = np.isfinite(weightimage) & (weightimage > 0)
+    with np.errstate(invalid="ignore"):
+        bright = arr > (sky_median + nsigma * sky_std)
+
+    return ~good & np.isfinite(arr) & (arr != 0) & bright
+
+
 def estimate_and_subtract_sky(data, weightimage=None, subtract=True, **skycfg):
     """
     Estimate sky background using calculate_background_photutils and optionally subtract it.
+
+    Zero-weight pixels are set to 0, except for saturated pixels (see
+    find_saturated_pixels), which keep their values. They are never used to
+    estimate the sky.
 
     Returns
     -------
@@ -247,6 +272,7 @@ def estimate_and_subtract_sky(data, weightimage=None, subtract=True, **skycfg):
         return arr.copy(), float(med), float(std)
     if weightimage is not None:
         goodmask = np.isfinite(weightimage) & (weightimage > 0)
+        goodmask |= find_saturated_pixels(arr, weightimage, med, std)
     else:
         goodmask = np.ones_like(arr,'bool')
     out = np.zeros_like(arr)

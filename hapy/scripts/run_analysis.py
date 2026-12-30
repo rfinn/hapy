@@ -523,6 +523,8 @@ def initialize_result_row():
     row["ELL0_MASK_WARN"] = False
     row["ELL0_NMASKPIX"] = np.nan
     row["ELL0_NTOTPIX"] = np.nan
+    row["NSATPIX_CORE_R"] = 0
+    row["NSATPIX_CORE_H"] = 0
     
 
     # ---------- cutout properties ----------
@@ -1471,6 +1473,10 @@ def load_gaia_table(params, args, logger):
 
     logger.warning(f"Gaia catalog not found: {path}")
     return None
+
+# saturated pixels this close to the galaxy center count as a saturated core
+SATURATED_CORE_RADIUS_ARCSEC = 3.0
+
 
 def build_mask_for_cutout(
     *,
@@ -2431,6 +2437,19 @@ def main():
         row["ELL0_NMASKPIX"] = res.n_masked
         row["ELL0_NTOTPIX"] = res.n_total
 
+    # Saturated pixels from get_cutouts. These are applied on top of whichever
+    # mask is used, and don't count toward the mask fractions above.
+    saturated_fits = cutdir / f"{tag}-saturated.fits"
+    if not saturated_fits.exists():
+        saturated_fits = None
+    else:
+        logger.info(f"Using saturated-pixel image: {saturated_fits}")
+        saturated = fits.getdata(saturated_fits)
+        yy, xx = np.indices(saturated.shape)
+        core = np.hypot(xx - xc, yy - yc) * pixscale <= SATURATED_CORE_RADIUS_ARCSEC
+        row["NSATPIX_CORE_R"] = int(np.sum(core & ((saturated & 1) > 0)))
+        row["NSATPIX_CORE_H"] = int(np.sum(core & ((saturated & 2) > 0)))
+
     write_result_row_ecsv(results_path, row)
 
     
@@ -2459,6 +2478,7 @@ def main():
         r_fits=r_fits,
         cs_fits=cs_fits,
         mask_fits=mask_fits,
+        saturated_fits=saturated_fits,
         image2_filter=hafilter,
         filter_ratio=filter_ratio,
         objra=ra,
@@ -2854,6 +2874,7 @@ def main():
                 r_fits=r_fits,
                 cs_fits=csgr_fits,
                 mask_fits=mask_fits,
+                saturated_fits=saturated_fits,
                 image2_filter=hafilter,
                 filter_ratio=filter_ratio,
                 objra=ra,
@@ -3076,13 +3097,27 @@ def main():
             psf_image = str(psf_path)
         else:
             psf_image = None
+        # GALFIT takes one mask, so combine the object mask and saturated pixels
+        galfit_mask = mask_fits
+        if saturated_fits is not None:
+            galfit_mask = cutdir / f"{tag}-mask-galfit.fits"
+            combined = fits.getdata(saturated_fits) > 0
+            if mask is not None:
+                combined |= np.asarray(mask) > 0
+            fits.writeto(
+                galfit_mask,
+                combined.astype(np.int16),
+                header=fits.getheader(r_fits),
+                overwrite=True,
+            )
+
         rg = RunGalfit(
             galname=galname,
             image=r_fits,
             sigma_image=sigma_image,
             psf_image=psf_image,
             psf_oversampling=args.psf_oversampling,
-            mask_image=mask_fits,
+            mask_image=galfit_mask,
             xminfit=xminfit,
             yminfit=yminfit,
             xmaxfit=xmaxfit,

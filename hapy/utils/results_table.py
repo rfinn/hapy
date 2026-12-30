@@ -43,6 +43,9 @@ QC_DEFAULTS = {
 # observations with saturated r-band cores, one TAG per row
 SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
 
+# this many saturated pixels near the center count as a saturated core
+MIN_SATURATED_CORE_PIXELS = 5
+
 
 # ----------------------------------------------------------------------
 # basic helpers
@@ -1079,10 +1082,14 @@ def get_saturated_core_mask(tab):
     """
     Return True for observations with a saturated r-band core.
 
-    Uses the TAGs listed in saturated_r_cores.csv, plus any rows already
-    marked in a BLANK_BOK_R_CORE column.
+    Uses the TAGs listed in saturated_r_cores.csv, any rows already marked in a
+    BLANK_BOK_R_CORE column, and rows where run_analysis found saturated r-band
+    pixels near the galaxy center (NSATPIX_CORE_R).
     """
     saturated = safe_bool_array(tab, "BLANK_BOK_R_CORE")
+
+    if "NSATPIX_CORE_R" in tab.colnames:
+        saturated |= safe_float_array(tab, "NSATPIX_CORE_R") >= MIN_SATURATED_CORE_PIXELS
 
     if "TAG" in tab.colnames:
         listed = Table.read(SATURATED_CORE_FILE, format="ascii.csv")

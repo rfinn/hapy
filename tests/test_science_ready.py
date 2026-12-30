@@ -40,6 +40,14 @@ def test_science_ready_replaces_old_values():
     assert tab["SCIENCE_READY"].sum() == 2
 
 
+def test_saturated_pixels_near_center():
+    tab = make_table()
+    tab["NSATPIX_CORE_R"] = [140, 0, 0, 0, 0, 1]
+    tab = add_science_ready_columns(tab)
+    assert list(tab["BLANK_BOK_R_CORE"]) == [True, False, False, False, True, False]
+    assert list(tab["SCIENCE_READY"]) == [False] * 5 + [True]
+
+
 def test_unobserved_galaxies_are_false(tmp_path):
     path = SCRIPTS / "make_vfs_hapy_rowmatched.py"
     spec = importlib.util.spec_from_file_location("rowmatched", path)

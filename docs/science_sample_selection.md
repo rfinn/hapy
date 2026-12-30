@@ -29,5 +29,23 @@
 - The flags describe each observation. For one row per galaxy in the merged
   catalog, also require `USE_FOR_SCIENCE`.
 - Saturated cores are listed by `TAG` in `hapy/utils/saturated_r_cores.csv`.
-  Add new ones there. They affect total Halpha flux, sizes, Gini and M20. For
+  Add new ones there. Results from new cutouts are also flagged when
+  `NSATPIX_CORE_R` is 5 or more. Saturated cores affect total Halpha flux, sizes, Gini and M20. For
   work on the disk only, use `HCLEAN`, which keeps these galaxies.
+
+# Saturated pixels
+
+`get_cutouts` keeps the real values of saturated pixels in the R, Ha and CS-ZP
+cutouts. A pixel counts as saturated when its weight is 0 and it is more than 5
+sigma above the sky. Other zero-weight pixels, such as chip gaps, are still 0.
+
+- `<tag>-saturated.fits` marks the saturated pixels: 1 in r, 2 in Halpha, 3 in
+  both. It is only written when there are some. `NSATPIX` in the cutout headers
+  gives the number for that filter.
+- `run_analysis` uses the real values to detect the galaxy and fit its center
+  and ellipse. It leaves saturated pixels out of the fluxes, Gini, M20, clumps,
+  statmorph and GALFIT, on top of whichever object mask is used.
+- `<tag>-mask.fits` and the mask-fraction columns do not include them.
+- `NSATPIX_CORE_R` and `NSATPIX_CORE_H` count saturated pixels within 3 arcsec
+  of the center.
+- Flux from a saturated core is still missing from the r and Halpha totals.

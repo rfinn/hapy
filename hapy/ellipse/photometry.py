@@ -546,7 +546,7 @@ class EllipsePhotometry():
 
 
     '''
-    def __init__(self, image, image2 = None, mask = None, image_frame=None, use_mpl=False, napertures=80,apertures=None, image2_filter=None, mask2 = None, filter_ratio=None,psf=None,psf_ha=None,objra=None,objdec=None,fixcenter=False,logger=None,fileid=None):
+    def __init__(self, image, image2 = None, mask = None, image_frame=None, use_mpl=False, napertures=80,apertures=None, image2_filter=None, mask2 = None, filter_ratio=None,psf=None,psf_ha=None,objra=None,objdec=None,fixcenter=False,logger=None,fileid=None,saturated=None):
         '''  inputs described above '''
 
         self.tag = image.replace('.fits','')
@@ -670,6 +670,24 @@ class EllipsePhotometry():
                 self.masked_image2 = self.image2
                 self.image2_for_ellipse = np.asarray(self.image2, dtype=float)
         
+        # Saturated pixels are kept separate from the object mask. They hold real
+        # but unreliable values: good enough to detect the galaxy and find its
+        # center, but not to measure flux, Gini, M20 or clumps.
+        self.satmask = None
+        self.measure_mask = self.boolmask
+        if saturated is not None:
+            satmask = fits.getdata(saturated) > 0
+            if satmask.shape != self.image.shape:
+                raise ValueError(
+                    f"{saturated} has shape {satmask.shape}, but the image has {self.image.shape}"
+                )
+            if np.any(satmask):
+                self.satmask = satmask
+                if self.boolmask is None:
+                    self.measure_mask = satmask
+                else:
+                    self.measure_mask = self.boolmask | satmask
+
         # image frame for plotting inside a gui
         # like if this is called from halphamain.py
         self.image_frame = image_frame
@@ -950,7 +968,7 @@ class EllipsePhotometry():
             self.cat = SourceCatalog(self.image, self.segmentation, mask=self.boolmask)
             if self.image2 is not None:
                 # measure halpha properties using same segmentation image
-                self.cat2 = SourceCatalog(self.image2, self.segmentation, mask=self.boolmask)
+                self.cat2 = SourceCatalog(self.image2, self.segmentation, mask=self.measure_mask)
         else:
             if np.isfinite(self.sky_noise):
                 self.threshold = self.sky_noise
@@ -962,7 +980,7 @@ class EllipsePhotometry():
             self.cat = SourceCatalog(self.image, self.segmentation)
             if self.image2 is not None:
                 # measure halpha properties using same segmentation image
-                self.cat2 = SourceCatalog(self.image2, self.segmentation)
+                self.cat2 = SourceCatalog(self.image2, self.segmentation, mask=self.measure_mask)
         #print(f"DEBUG: self.threshold={self.threshold}")
     def save_segmentation_png(self):
         """ save photutils segmentation image """
@@ -1097,8 +1115,11 @@ class EllipsePhotometry():
     def get_all_M20(self):
         # as a kludge, I am going to set all objects' M20 equal to this value
         # in the end, I will only keep the value for the central object...
-        myM20 = get_M20(self.cat,self.objectIndex)
-        M20 = morph.m20_from_sourcecatalog(self.cat, self.objectIndex)
+        cat = self.cat
+        if self.satmask is not None:
+            cat = SourceCatalog(self.image, self.segmentation, mask=self.measure_mask)
+        myM20 = get_M20(cat,self.objectIndex)
+        M20 = morph.m20_from_sourcecatalog(cat, self.objectIndex)
         print(f"comparing myM20={myM20:.3f} vs chatgptM20={M20:.3f}")
         allM20 = M20*np.ones(len(self.cat))
         self.cat.add_extra_property('M20',allM20)
@@ -1256,7 +1277,7 @@ class EllipsePhotometry():
             raise RuntimeError("statmorph not installed; install extras to run morphology") from e
 
         object_label = int(self.cat.label[self.objectIndex])
-        mask = (self.mask_image > 0) if self.mask_image is not None else None
+        mask = self.measure_mask
 
         stem1 = str(Path(self.image_name).with_suffix(""))
         stem2 = str(Path(self.image2_name).with_suffix("")) if self.image2_name else None
@@ -1304,10 +1325,7 @@ class EllipsePhotometry():
         Calculate Gini coefficient for image2 using pixels that are associated
         with the r-band object ID and are detected in image2.
         """
-        if self.mask_flag:
-            thismask = self.boolmask
-        else:
-            thismask = None
+        thismask = self.measure_mask
 
         self.threshold2 = None
         self.segmentation2 = None
@@ -1490,6 +1508,8 @@ class EllipsePhotometry():
             morph.r_threshold = self.r_gini_threshold
 
             rmask = np.asarray(self.r_gini_mask, dtype=bool) if self.r_gini_mask is not None else None
+            if rmask is not None and self.satmask is not None:
+                rmask = rmask & ~self.satmask
             if rmask is None or np.sum(rmask) == 0:
                 self.HAPY_MORPH_FLAG |= 1
                 morph.flag = self.HAPY_MORPH_FLAG
@@ -1905,6 +1925,11 @@ class EllipsePhotometry():
             bad_pixel_mask = self.boolmask2
         elif hasattr(self, "boolmask") and self.boolmask is not None:
             bad_pixel_mask = self.boolmask
+
+        if self.satmask is not None:
+            bad_pixel_mask = (
+                self.satmask if bad_pixel_mask is None else (bad_pixel_mask | self.satmask)
+            )
     
         
         if wcs is None:
@@ -2214,8 +2239,13 @@ class EllipsePhotometry():
         self.eps_guess = 1.0 - self.b_guess / self.sma_guess
 
         # Source properties from photutils catalog.
-        self.gini = float(obj.gini) if np.isfinite(obj.gini) else np.nan
-        self.source_sum = float(obj.segment_flux)
+        gini_obj = obj
+        if self.satmask is not None:
+            gini_obj = SourceCatalog(
+                self.image, self.segmentation, mask=self.measure_mask
+            )[self.objectIndex]
+        self.gini = float(gini_obj.gini) if np.isfinite(gini_obj.gini) else np.nan
+        self.source_sum = float(gini_obj.segment_flux)
         self.sky_centroid = obj.sky_centroid
 
         # Orientation in radians, CCW from +x axis.
@@ -3144,6 +3174,8 @@ class EllipsePhotometry():
 
         if self.mask_flag:
             combined_mask |= self.boolmask
+        if self.satmask is not None:
+            combined_mask |= self.satmask
         self.combined_mask1 = combined_mask
 
         
@@ -3152,6 +3184,8 @@ class EllipsePhotometry():
 
             if self.mask_flag:
                 combined_mask2 |= self.boolmask
+            if self.satmask is not None:
+                combined_mask2 |= self.satmask
                 
             self.combined_mask2 = combined_mask2
 
@@ -4299,6 +4333,7 @@ def run_ellipse_photometry(
     write_prefix: str | None = None,
     logger=None,
     fileid=None,
+    saturated_fits: str | None = None,
 ):
     """
     Headless elliptical photometry runner.
@@ -4319,7 +4354,7 @@ def run_ellipse_photometry(
         fixcenter=fixcenter,
         logger=logger,
         fileid=fileid,
-        
+        saturated=saturated_fits,
     )
 
     e.run_for_gui(runStatmorphFlag=run_statmorph)
