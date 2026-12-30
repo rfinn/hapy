@@ -2576,7 +2576,8 @@ def main():
 
         dba = abs(phot_ba - float(row["ELL0_BA"]))
 
-        dpa = phot_pa_deg - float(row["ELL0_PA_DEG"])
+        # position angles repeat every 180 deg, so wrap to [-90, 90)
+        dpa = (phot_pa_deg - float(row["ELL0_PA_DEG"]) + 90.0) % 180.0 - 90.0
 
         row["ELL_DC_PX"] = dc
         row["ELL_DBA"] = float(dba)

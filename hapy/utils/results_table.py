@@ -40,6 +40,10 @@ QC_DEFAULTS = {
 }
 
 
+# observations with saturated r-band cores, one TAG per row
+SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
+
+
 # ----------------------------------------------------------------------
 # basic helpers
 # ----------------------------------------------------------------------
@@ -703,7 +707,10 @@ def build_row_qc_flags(tab, max_ha_filter_correction: float = 1.2) -> dict[str, 
         (np.isfinite(flags["H_HAPY_SNP_DET"]) & (flags["H_HAPY_SNP_DET"] < 3))
     )
 
-    flags["SCIENCE_READY"] = (
+    # Measurement quality only: ignores CATALOG_USE and saturated cores, and
+    # requires well-detected Halpha. The catalog's SCIENCE_READY flag is set
+    # in add_science_ready_columns().
+    flags["QC_SCIENCE_READY"] = (
         flags["R_STRUCTURE_GOOD"] &
         flags["HA_EXTENT_GOOD"] &
         (~flags["BRIGHT_STAR_FLAG"]) &
@@ -1068,6 +1075,71 @@ def get_clean_science_mask(tab, exclude_caution=True, exclude_tbd=True):
 
     return keep
 
+def get_saturated_core_mask(tab):
+    """
+    Return True for observations with a saturated r-band core.
+
+    Uses the TAGs listed in saturated_r_cores.csv, plus any rows already
+    marked in a BLANK_BOK_R_CORE column.
+    """
+    saturated = safe_bool_array(tab, "BLANK_BOK_R_CORE")
+
+    if "TAG" in tab.colnames:
+        listed = Table.read(SATURATED_CORE_FILE, format="ascii.csv")
+        listed_tags = {str(x).strip() for x in listed["TAG"]}
+        saturated |= np.array(
+            [str(x).strip() in listed_tags for x in tab["TAG"]], dtype=bool
+        )
+
+    return saturated
+
+
+def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
+    """
+    Add the sample-selection flags, replacing any existing values.
+
+    FILTER_WARNING   : Halpha filter correction above the limit
+    BLANK_BOK_R_CORE : saturated r-band core (see saturated_r_cores.csv)
+    CLEAN            : passes get_clean_science_mask()
+    HCLEAN           : CLEAN and no FILTER_WARNING
+    SCIENCE_READY    : HCLEAN, reviewed (CATALOG_USE is CLEAN or USE), and
+                       no saturated r-band core
+
+    These describe each observation. To get one row per galaxy, also require
+    USE_FOR_SCIENCE.
+    """
+    flags = build_row_qc_flags(
+        tab, max_ha_filter_correction=max_ha_filter_correction
+    )
+
+    # get_clean_science_mask() reads the warning flags as table columns
+    cols = [
+        c for c in ["CATALOG_USE", "PHOT_OK", "MASK_OK", "BRIGHT_STAR_FLAG"]
+        if c in tab.colnames
+    ]
+    qc = tab[cols].copy() if cols else Table()
+    for col in ["WARN_MASK", "WARN_CUTOUT_MISSING", "WARN_CUTOUT_MISSING_SHAPE"]:
+        qc[col] = flags[col]
+
+    clean = get_clean_science_mask(qc)
+    hclean = clean & ~flags["FILTER_WARNING"]
+    saturated = get_saturated_core_mask(tab)
+
+    if "CATALOG_USE" in tab.colnames:
+        use = np.array([str(x).strip().upper() for x in tab["CATALOG_USE"]])
+        reviewed = np.isin(use, ["CLEAN", "USE"])
+    else:
+        print("WARNING: no CATALOG_USE column; SCIENCE_READY ignores the visual review")
+        reviewed = np.ones(len(tab), dtype=bool)
+
+    tab["FILTER_WARNING"] = flags["FILTER_WARNING"]
+    tab["BLANK_BOK_R_CORE"] = saturated
+    tab["CLEAN"] = clean
+    tab["HCLEAN"] = hclean
+    tab["SCIENCE_READY"] = hclean & reviewed & ~saturated
+
+    return tab
+
 def prepare_analysis_table(
     tab: Table,
     add_qc: bool = True,
@@ -1129,8 +1201,5 @@ def prepare_analysis_table(
         for name in ["ELL_MISMATCH", "FILTER_WARNING", "WARN_MASK", "BRIGHT_STAR_FLAG", "WARN_WEAK_HA"]:
             arr = safe_bool_array(tab, name)
             print(name, np.sum(arr))
-    keep = get_clean_science_mask(tab)
-    hkeep = keep & ~tab["FILTER_WARNING"]
-    tab["CLEAN"] = keep
-    tab["HCLEAN"] = hkeep    
+    tab = add_science_ready_columns(tab)
     return tab

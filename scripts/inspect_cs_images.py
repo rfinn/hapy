@@ -35,6 +35,8 @@ from astropy.table import Table
 from astropy.io import fits
 from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
+from hapy.utils.results_table import add_science_ready_columns
+
 
 TEL_PRIORITY = {
     "BOK": 0,
@@ -1417,6 +1419,8 @@ def main():
         group_tab.write(group_ecsv, format="ascii.ecsv", overwrite=True)
         group_tab.write(group_csv, format="ascii.csv", overwrite=True)
 
+        # add SCIENCE_READY and the flags it is built from
+        tab = add_science_ready_columns(tab)
         tab.write(merged_outfile, overwrite=True)
 
         print(f"\nWrote {len(best_tab)} best-duplicate rows:")

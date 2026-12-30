@@ -101,7 +101,15 @@ def make_vfs_hapy_rowmatched(tab, n_vfs=6780):
 
         rows.append(out)
 
-    return Table(rows=rows)
+    outtab = Table(rows=rows)
+
+    # Galaxies with no HAPY data have empty cells. FITS would write empty
+    # true/false cells as True, so set them to False.
+    for col in outtab.colnames:
+        if outtab[col].dtype.kind == "b" and hasattr(outtab[col], "filled"):
+            outtab[col] = outtab[col].filled(False)
+
+    return outtab
 
 
 def main():

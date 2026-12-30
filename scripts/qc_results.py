@@ -111,6 +111,7 @@ def write_text_summary(tab: Table, outpath: Path, scheme) -> None:
             "HA_EXTENT_GOOD",
             "HA_MORPH_GOOD",
             "SCIENCE_READY",
+            "QC_SCIENCE_READY",
             "TECHNICAL_PROBLEM",
             "SCIENCE_PROBLEM",
         ]
@@ -723,6 +724,7 @@ def write_subsets(tab: Table, outdir: Path) -> None:
         "ha_extent_good": "HA_EXTENT_GOOD",
         "ha_morph_good": "HA_MORPH_GOOD",
         "science_ready": "SCIENCE_READY",
+        "qc_science_ready": "QC_SCIENCE_READY",
     }
 
     for outname, colname in subset_map.items():
@@ -890,7 +892,7 @@ def write_outlier_tables(tab: Table, outdir: Path, n_outliers: int = 25) -> None
         # QC / warnings
         "MASK_PHOT_OK", "PROFILE_OK",
         "R_STRUCTURE_GOOD", "HA_EXTENT_GOOD", "HA_MORPH_GOOD",
-        "SCIENCE_READY", "TECHNICAL_PROBLEM", "SCIENCE_PROBLEM",
+        "SCIENCE_READY", "QC_SCIENCE_READY", "TECHNICAL_PROBLEM", "SCIENCE_PROBLEM",
         "WARN_MASK", "WARN_WEAK_HA",
         "BRIGHT_STAR_FLAG", "FILTER_WARNING", "ELL_MISMATCH",
 
@@ -946,7 +948,7 @@ def write_review_table_old(tab: Table, outdir: Path, scheme: str) -> None:
         # identity
         "VFID", "GALNAME", "OBJID", "TAG",
         # QC
-        "QC_TIER", "SCIENCE_READY",
+        "QC_TIER", "SCIENCE_READY", "QC_SCIENCE_READY",
         "R_STRUCTURE_GOOD", "HA_EXTENT_GOOD", "HA_MORPH_GOOD",
         # warnings
         "FILTER_WARNING",
@@ -1098,7 +1100,7 @@ def write_review_table(tab: Table, outdir: Path, scheme: str) -> None:
         
         # add these close to where user enters data
         # summary / overall
-        "QC_TIER", "SCIENCE_READY", "REVIEW_PRIORITY",
+        "QC_TIER", "SCIENCE_READY", "QC_SCIENCE_READY", "REVIEW_PRIORITY",
 
     ]
 
