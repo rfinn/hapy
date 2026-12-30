@@ -133,6 +133,47 @@ def _interp_monotonic(x_target: float, x, y) -> float:
     return float(np.interp(x_target, xu, yu))
 
 
+def _enclosed_radius(target, radius, flux_cum, rmax=np.inf) -> float:
+    """
+    Innermost radius <= rmax where a curve of growth rises through target.
+
+    The curve is kept in radius order. Inverting it by sorting on flux is only
+    valid for a monotonic curve, and mixes inner and outer radii otherwise.
+    """
+    radius = _as_float_array(radius)
+    flux_cum = _as_float_array(flux_cum)
+
+    good = np.isfinite(radius) & np.isfinite(flux_cum)
+    if np.sum(good) < 2 or not np.isfinite(target):
+        return np.nan
+
+    r = radius[good]
+    f = flux_cum[good]
+    order = np.argsort(r)
+    r = r[order]
+    f = f[order]
+
+    if rmax < r[-1]:
+        # end the curve exactly at rmax, which may fall between apertures
+        f_end = np.interp(rmax, r, f)
+        inside = r < rmax
+        r = np.append(r[inside], rmax)
+        f = np.append(f[inside], f_end)
+
+    if len(r) < 2:
+        return np.nan
+
+    if f[0] == target:
+        return float(r[0])
+
+    rising = np.where((f[:-1] < target) & (f[1:] >= target))[0]
+    if len(rising) == 0:
+        return np.nan
+
+    i = rising[0]
+    return float(r[i] + (target - f[i]) / (f[i + 1] - f[i]) * (r[i + 1] - r[i]))
+
+
 def _crossing_radius(radius, profile, threshold, decreasing=True, mode="first") -> tuple[float, float]:
     """
     Estimate radius where a profile crosses a threshold.
@@ -249,7 +290,7 @@ def _flux_radius(radius, flux_cum, frac) -> tuple[float, float]:
         return np.nan, np.nan
 
     target = frac * total_flux
-    val = _interp_monotonic(target, f, r)
+    val = _enclosed_radius(target, r, f, rmax=r[np.nanargmax(f)])
     return val, np.nan
 
 
@@ -517,8 +558,8 @@ def petrosian_summary(
     petro_mag = safe_mag_from_flux(petro_flux, magzp) if magzp is not None else np.nan
 
     totalfrac = f / petro_flux if np.isfinite(petro_flux) and petro_flux > 0 else np.full_like(f, np.nan)
-    petro_r50 = _interp_monotonic(0.5, totalfrac, r)
-    petro_r90 = _interp_monotonic(0.9, totalfrac, r)
+    petro_r50 = _enclosed_radius(0.5, r, totalfrac, rmax=two_rp)
+    petro_r90 = _enclosed_radius(0.9, r, totalfrac, rmax=two_rp)
     petro_con = _safe_ratio(petro_r90, petro_r50)
 
     return {
@@ -762,8 +803,8 @@ def summarize_ha_profile(
     if np.isfinite(tot_flux) and tot_flux > 0:
         for frac, label in [(0.25, "H25"), (0.50, "H50"), (0.75, "H75")]:
             target = frac * tot_flux
-            r_arcsec = _interp_monotonic(target, flux_cgs, sma_arcsec)
-            r_pix = _interp_monotonic(target, flux_cgs, sma_pix)
+            r_arcsec = _enclosed_radius(target, sma_arcsec, flux_cgs, rmax=maxdet_r)
+            r_pix = _enclosed_radius(target, sma_pix, flux_cgs, rmax=results["H_MAXDET_PIX"])
             results[f"{label}_ARCSEC"] = float(r_arcsec) if np.isfinite(r_arcsec) else np.nan
             results[f"{label}_PIX"] = float(r_pix) if np.isfinite(r_pix) else np.nan
     else:
@@ -809,7 +850,7 @@ def summarize_ha_profile(
         results["H_C30_R24_ERR"] = float(c30_err) if np.isfinite(c30_err) else np.nan
 
         if np.isfinite(outer) and outer > 0:
-            r95 = _interp_monotonic(0.95 * outer, flux_cgs, sma_arcsec)
+            r95 = _enclosed_radius(0.95 * outer, sma_arcsec, flux_cgs, rmax=r24_arcsec)
             results["H_R95_R24_ARCSEC"] = float(r95) if np.isfinite(r95) else np.nan
         else:
             results["H_R95_R24_ARCSEC"] = np.nan
