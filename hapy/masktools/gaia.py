@@ -153,53 +153,54 @@ def gaia_stars_in_rectangle(ra, dec, height, width, minmag=None, maxmag=None, pm
             {magcut_sql}
     """
 
-    print("Querying Gaia via synchronous ADQL box query...")
-    job = Gaia.launch_job(query)
+    # launch_job (synchronous) silently returns at most 2000 rows, whatever ROW_LIMIT is.
+    # Wide fields have more sources than that, so stars were lost before the filter ran.
+    print("Querying Gaia via asynchronous ADQL box query...")
+    job = Gaia.launch_job_async(query)
     stars = job.get_results()
 
     keepflag = gaia_foreground_filter(stars)
 
     return stars[keepflag]
 
-def gaia_foreground_filter(tab, pm_snr_min=4., plx_snr_min=4.0, ruwe_max=1.4, phot_g_max=20):
+def gaia_foreground_filter(tab, pm_snr_min=4., plx_snr_min=4.0, ruwe_max=1.4, phot_g_max=20, pm_snr_ruwe_exempt=20.):
     """
     Return boolean mask selecting likely MW foreground stars.
-    Keeps sources with significant proper motion OR significant parallax,
-    and (optionally) reasonable RUWE.
+
+    Keeps sources brighter than phot_g_max with significant proper motion OR
+    significant positive parallax.
+
+    Galaxy nuclei can have spurious astrometry at the 4-6 sigma level, but Gaia fits
+    them poorly. Sources must therefore also have RUWE < ruwe_max, unless the proper
+    motion is so significant (pm_snr_ruwe_exempt) that they are clearly stars, such
+    as binaries. The RUWE cut is skipped if the table has no ruwe column.
     """
-    pmra = np.array(tab["pmra"])
-    pmdec = np.array(tab["pmdec"])
-    pmra_err = np.array(tab["pmra_error"])
-    pmdec_err = np.array(tab["pmdec_error"])
+    def col(name):
+        return np.ma.filled(np.ma.asarray(tab[name], dtype=float), np.nan)
 
-    pmag = np.array(tab["phot_g_mean_mag"])
+    def snr(value, error):
+        return value / np.where(error > 0, error, np.nan)
 
-    
     # total PM and approximate error
-    pm = np.sqrt(pmra**2 + pmdec**2)
-    pm_err = np.sqrt(pmra_err**2 + pmdec_err**2)
-    pm_snr = pm / np.where(pm_err > 0, pm_err, np.nan)
+    pm = np.hypot(col("pmra"), col("pmdec"))
+    pm_err = np.hypot(col("pmra_error"), col("pmdec_error"))
+    pm_snr = snr(pm, pm_err)
 
-    motion_ok = (pm_snr >= pm_snr_min) & (pmag < phot_g_max)
-    motion_ok &= np.isfinite(pm_snr)
+    # comparisons with NaN are False, so missing measurements never pass
+    keep = pm_snr >= pm_snr_min
+
     if "parallax" in tab.colnames:
-        plx = np.array(tab["parallax"])
-        plx_err = np.array(tab["parallax_error"])
-        plx_snr = np.abs(plx) / np.where(plx_err > 0, plx_err, np.nan)
+        # a negative parallax is not evidence for a star
+        keep |= snr(col("parallax"), col("parallax_error")) >= plx_snr_min
 
-        # allow either significant pm or significant parallax
-        motion_ok = (pm_snr >= pm_snr_min) | (plx_snr >= plx_snr_min)
-        motion_ok &= np.isfinite(pm_snr) | np.isfinite(plx_snr)
+    if "ruwe" in tab.colnames:
+        keep &= (col("ruwe") < ruwe_max) | (pm_snr >= pm_snr_ruwe_exempt)
 
-        
-    # if "ruwe" in tab.colnames:
-    #     ruwe = np.array(tab["ruwe"])
-    #     motion_ok &= (ruwe < ruwe_max)
+    keep &= col("phot_g_mean_mag") < phot_g_max
 
-    # drop NaNs safely
+    return keep
 
 
-    return motion_ok
 def get_gaia_stars(image_name, gaiapath=None, use_cache=True,):
     """
     Retrieve Gaia bright stars within the image FOV.  

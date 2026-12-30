@@ -40,6 +40,9 @@ cd ${COADDDIR}
 python ~/github/hapy/scripts/download_gaia_coadd_catalogs.py
 ```
 
+Existing catalogs are skipped. Catalogs downloaded before December 2026 were cut off at 2000 sources per
+coadd, before the star filter ran, so replace them with `--overwrite` and then remake the masks.
+
 ## 3. Prepare the output directory
 
 ```bash
