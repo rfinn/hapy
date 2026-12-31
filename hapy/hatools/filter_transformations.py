@@ -86,73 +86,53 @@ def _filter_stem(filtername):
 #     return stem
 
 
-HALPHA_MINUS_R_COEFFS_QUADRATIC = {
+# Quadratic fits to synthetic magnitudes of about 6100 MaStar stars with
+# 0 < g-r < 1 (Pan-STARRS g and r), with 3-sigma clipping.
+#
+# Halpha absorption is removed from the stars before fitting: 6528-6600 A is
+# replaced with a straight line between the mean fluxes at 6500-6528 A and
+# 6600-6625 A. The fits therefore describe the stellar continuum only, and
+# CS-gr fluxes are not corrected for stellar Halpha absorption.
+#
+# The WFC-Ha197 curve is shifted 7 A blueward, as in filter_transmission.py.
+#
+# These replace the fits from filter_transformations/notebooks/filtertrans-dev.ipynb.
+# That notebook prints coefficients with the constant first (astropy
+# Polynomial1D order). Reverse them before using them here.
+HALPHA_MINUS_R_COEFFS = {
     "BOK90prime-BASSr": {
-        "BOK90prime-Ha4nm": [0.0287, -0.1685, 0.0329],
+        "BOK90prime-Ha4nm": [0.0270, -0.1509, 0.0163],
     },
     "MOS-SDSSr": {
-        "MOS-Ha4nm":  [0.0353, -0.2364, 0.0430],
-        "MOS-Ha8nm":  [0.0160, -0.2139, 0.0236],
-        "MOS-Ha12nm": [0.0154, -0.2360, 0.0435],
-        "MOS-Ha16nm": [0.0173, -0.2615, 0.0683],
+        "MOS-Ha4nm": [0.0366, -0.2167, 0.0220],
+        "MOS-Ha8nm": [0.0337, -0.2212, 0.0192],
+        "MOS-Ha12nm": [0.0436, -0.2390, 0.0197],
+        "MOS-Ha16nm": [0.0540, -0.2570, 0.0219],
     },
     "MOS-HarrisR": {
-        "MOS-Ha4nm":  [0.0183, -0.1035, 0.0407],
-        "MOS-Ha8nm":  [-0.0010, -0.0925, 0.0416],
-        "MOS-Ha12nm": [-0.0021, -0.1056, 0.0478],
-        "MOS-Ha16nm": [-0.0005, -0.1218, 0.0576],
+        "MOS-Ha4nm": [0.0398, -0.0914, 0.0062],
+        "MOS-Ha8nm": [0.0366, -0.0941, 0.0028],
+        "MOS-Ha12nm": [0.0415, -0.1074, 0.0025],
+        "MOS-Ha16nm": [0.0476, -0.1223, 0.0043],
     },
     "HDI-SDSSr": {
-        "HDI-Ha4nm":  [0.0274, -0.2470, 0.0407],
-        "HDI-Ha8nm":  [0.0161, -0.2355, 0.0223],
-        "HDI-Ha12nm": [0.0168, -0.2664, 0.0515],
-        "HDI-Ha16nm": [0.0197, -0.2979, 0.0831],
+        "HDI-Ha4nm": [0.0427, -0.2439, 0.0242],
+        "HDI-Ha8nm": [0.0362, -0.2450, 0.0196],
+        "HDI-Ha12nm": [0.0492, -0.2678, 0.0214],
+        "HDI-Ha16nm": [0.0633, -0.2903, 0.0247],
     },
     "HDI-HarrisR": {
-        "HDI-Ha4nm":  [0.0107, -0.1039, 0.0308],
-        "HDI-Ha8nm":  [0.0003, -0.1108, 0.0414],
-        "HDI-Ha12nm": [0.0004, -0.1306, 0.0539],
-        "HDI-Ha16nm": [0.0030, -0.1519, 0.0688],
+        "HDI-Ha4nm": [0.0439, -0.1131, 0.0093],
+        "HDI-Ha8nm": [0.0354, -0.1108, 0.0038],
+        "HDI-Ha12nm": [0.0439, -0.1298, 0.0048],
+        "HDI-Ha16nm": [0.0545, -0.1501, 0.0080],
     },
     "WFC-SDSSr214": {
-        "WFC-Ha197": [0.1127, -0.3697, 0.1077],
-        "WFC-Ha227": [0.0171, -0.2349, 0.0184],
-    }
+        "WFC-Ha197": [0.0426, -0.2293, 0.0279],
+        "WFC-Ha227": [0.0364, -0.2478, 0.0213],
+    },
 }
 
-HALPHA_MINUS_R_COEFFS = {
-    'BOK90prime-BASSr':{
-        'BOK90prime-Ha4nm': [0.0140,-0.1210,],
-        },
-    'MOS-SDSSr':{
-        'MOS-Ha4nm': [0.0170,-0.1760,],
-        'MOS-Ha8nm': [0.0051,-0.1787,],
-        'MOS-Ha12nm': [0.0037,-0.1877,],
-        'MOS-Ha16nm': [0.0039,-0.1958,],
-        },
-    'MOS-HarrisR':{
-        'MOS-Ha4nm': [0.0032,-0.0511,],
-        'MOS-Ha8nm': [-0.0095,-0.0518,],
-        'MOS-Ha12nm': [-0.0106,-0.0615,],
-        'MOS-Ha16nm': [-0.0097,-0.0714,],
-        },
-    'HDI-SDSSr':{
-        'HDI-Ha4nm': [0.0097,-0.1888,],
-        'HDI-Ha8nm': [0.0045,-0.1996,],
-        'HDI-Ha12nm': [0.0035,-0.2103,],
-        'HDI-Ha16nm': [0.0039,-0.2192,],
-    },
-    'HDI-HarrisR':{
-        'HDI-Ha4nm': [-0.0030,-0.0597,],
-        'HDI-Ha8nm': [-0.0087,-0.0693,],
-        'HDI-Ha12nm': [-0.0090,-0.0813,],
-        'HDI-Ha16nm': [-0.0079,-0.0919,],
-    },
-    'WFC-SDSSr214':{
-        'WFC-Ha197': [0.0721,-0.2296,],
-        'WFC-Ha227': [0.0059,-0.2022,],
-    },
-}
 
 def get_halpha_minus_r_coeffs(instrument, rfilter, hfilter):
     """
