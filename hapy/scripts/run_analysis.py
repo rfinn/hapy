@@ -35,6 +35,7 @@ from hapy.masktools.maskops import distance_to_nearest_mask, largest_mask_region
 from hapy.hatools.results import write_result_row_ecsv
 from hapy.geometry.adapters import pa_ccw_north_to_photutils_theta, photutils_theta_to_pa_ccw_north
 from hapy.utils.paths import astromatic_dir
+from hapy.utils.results_table import MIN_SATURATED_CORE_PIXELS
 from hapy.hatools.utils import zp_scale_r_to_ha
 
 #from hapy.utils.logging_utils import setup_logging
@@ -1490,11 +1491,18 @@ def add_saturated_core_limits(row, e, prefix=""):
 
     The r-band flux includes the saturated pixels, so it is a lower limit. The
     Halpha flux leaves them out. The upper limit adds them back in.
+
+    Only galaxies with a saturated core are flagged. A star or bleed trail
+    elsewhere in the galaxy does not count.
     """
+    ncore = max(row["NSATPIX_CORE_R"], row["NSATPIX_CORE_H"])
+    if ncore < MIN_SATURATED_CORE_PIXELS:
+        return
+
     npix_r, npix_h, core_flux = e.get_saturated_core()
     row["R_FLUX_LOWER_LIMIT"] = bool(npix_r > 0)
     row["H_FLUX_CORE_EXCLUDED"] = bool(npix_r + npix_h > 0)
-    if npix_r + npix_h > 0:
+    if npix_r + npix_h > 0 and core_flux >= 0:
         row[f"{prefix}H_TOT_FLUX_CGS_UPLIM"] = row[f"{prefix}H_TOT_FLUX_CGS"] + core_flux
 
 

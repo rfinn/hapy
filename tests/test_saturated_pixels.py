@@ -1,12 +1,15 @@
 """Tests for keeping real values in saturated pixels."""
 
 import numpy as np
+import pytest
 from astropy.io import fits
+from astropy.table import Table
 from astropy.wcs import WCS
 
 from hapy.hatools.coadd_images import CoaddImage
 from hapy.imagetools.imutils import estimate_and_subtract_sky, find_saturated_pixels
 from hapy.scripts.run_analysis import add_saturated_core_limits
+from hapy.utils.results_table import correct_saturated_limits
 
 
 def make_image():
@@ -77,16 +80,49 @@ class FakePhotometry:
         return self.core
 
 
-def test_saturated_core_limits():
-    row = {"H_TOT_FLUX_CGS": 2.0, "H_TOT_FLUX_CGS_UPLIM": np.nan}
-    add_saturated_core_limits(row, FakePhotometry(0, 0, 0.0))
-    assert not row["R_FLUX_LOWER_LIMIT"] and not row["H_FLUX_CORE_EXCLUDED"]
-    assert np.isnan(row["H_TOT_FLUX_CGS_UPLIM"])
+def make_row(ncore):
+    return {
+        "NSATPIX_CORE_R": ncore,
+        "NSATPIX_CORE_H": 0,
+        "R_FLUX_LOWER_LIMIT": False,
+        "H_FLUX_CORE_EXCLUDED": False,
+        "H_TOT_FLUX_CGS": 2.0,
+        "H_TOT_FLUX_CGS_UPLIM": np.nan,
+    }
 
+
+def test_saturated_core_limits():
+    row = make_row(40)
     add_saturated_core_limits(row, FakePhotometry(40, 0, 0.5))
     assert row["R_FLUX_LOWER_LIMIT"] and row["H_FLUX_CORE_EXCLUDED"]
     assert row["H_TOT_FLUX_CGS_UPLIM"] == 2.5
 
-    # saturated in the narrowband too, so there is no upper limit
-    add_saturated_core_limits(row, FakePhotometry(40, 5, np.nan))
-    assert np.isnan(row["H_TOT_FLUX_CGS_UPLIM"])
+    # no upper limit if the narrowband is saturated or the core flux is negative
+    for core in [(40, 5, np.nan), (40, 0, -0.5)]:
+        row = make_row(40)
+        add_saturated_core_limits(row, FakePhotometry(*core))
+        assert row["R_FLUX_LOWER_LIMIT"]
+        assert np.isnan(row["H_TOT_FLUX_CGS_UPLIM"])
+
+
+def test_flagged_pixels_away_from_core_are_not_limits():
+    row = make_row(0)
+    add_saturated_core_limits(row, FakePhotometry(300, 0, 0.5))
+    assert row == pytest.approx(make_row(0), nan_ok=True)
+
+
+def test_correct_saturated_limits():
+    tab = Table(
+        {
+            "NSATPIX_CORE_R": [135, 0, 150, 0],
+            "R_FLUX_LOWER_LIMIT": [True, True, True, False],
+            "H_FLUX_CORE_EXCLUDED": [True, True, True, False],
+            "H_TOT_FLUX_CGS": [1.0, 2.0, 2.0, 2.0],
+            "H_TOT_FLUX_CGS_UPLIM": [3.0, 1.5, 1.5, np.nan],
+        }
+    )
+    tab = correct_saturated_limits(tab)
+    assert list(tab["R_FLUX_LOWER_LIMIT"]) == [True, False, True, False]
+    assert list(tab["H_FLUX_CORE_EXCLUDED"]) == [True, False, True, False]
+    assert tab["H_TOT_FLUX_CGS_UPLIM"][0] == 3.0
+    assert np.all(np.isnan(tab["H_TOT_FLUX_CGS_UPLIM"][1:]))

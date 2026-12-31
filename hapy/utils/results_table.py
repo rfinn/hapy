@@ -1101,6 +1101,38 @@ def get_saturated_core_mask(tab):
     return saturated
 
 
+def correct_saturated_limits(tab):
+    """
+    Keep the saturation limits only where they describe a saturated core.
+
+    Early versions of run_analysis set R_FLUX_LOWER_LIMIT, H_FLUX_CORE_EXCLUDED
+    and the Halpha upper limits for flagged pixels anywhere in the galaxy, such
+    as a star or bleed trail. They need at least MIN_SATURATED_CORE_PIXELS
+    flagged pixels near the center. An upper limit below the measured flux is
+    not a limit, so it is set to NaN.
+    """
+    if "NSATPIX_CORE_R" not in tab.colnames:
+        return tab
+
+    has_core = np.zeros(len(tab), dtype=bool)
+    for col in ["NSATPIX_CORE_R", "NSATPIX_CORE_H"]:
+        if col in tab.colnames:
+            has_core |= safe_float_array(tab, col) >= MIN_SATURATED_CORE_PIXELS
+
+    for col in ["R_FLUX_LOWER_LIMIT", "H_FLUX_CORE_EXCLUDED"]:
+        if col in tab.colnames:
+            tab[col] = safe_bool_array(tab, col) & has_core
+
+    for col in ["H_TOT_FLUX_CGS", "CSGR_H_TOT_FLUX_CGS"]:
+        limit = f"{col}_UPLIM"
+        if col in tab.colnames and limit in tab.colnames:
+            values = safe_float_array(tab, limit).copy()
+            values[~has_core | (values < safe_float_array(tab, col))] = np.nan
+            tab[limit] = values
+
+    return tab
+
+
 def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
     """
     Add the sample-selection flags, replacing any existing values.
@@ -1115,6 +1147,8 @@ def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
     These describe each observation. To get one row per galaxy, also require
     USE_FOR_SCIENCE.
     """
+    tab = correct_saturated_limits(tab)
+
     flags = build_row_qc_flags(
         tab, max_ha_filter_correction=max_ha_filter_correction
     )

@@ -45,13 +45,15 @@ sigma above the sky. Other zero-weight pixels, such as chip gaps, are still 0.
 - The flagged pixels may be saturated, nonlinear, next to a bleed, or filled in
   by the pipeline. In each case the r value is expected to be too low.
 - r-band fluxes, sizes, Gini, M20 and statmorph include these pixels.
-  `R_FLUX_LOWER_LIMIT` is True when the galaxy has any in r.
+  `R_FLUX_LOWER_LIMIT` is True when the galaxy has a saturated core.
 - Halpha fluxes, sizes, Gini, M20, clumps and statmorph leave them out, because
   an r value that is too low leaves false Halpha. `H_FLUX_CORE_EXCLUDED` is True
-  when this happens.
+  when this happens in a saturated core.
 - `H_TOT_FLUX_CGS_UPLIM` and `CSGR_H_TOT_FLUX_CGS_UPLIM` add the core back in.
-  They are upper limits, and are blank when no pixels are flagged or when the
-  narrowband image is saturated too.
+  They are upper limits, and are blank when the core is not saturated,
+  when the narrowband image is saturated too, or when adding the core lowers the
+  flux. A saturated core has 5 or more flagged pixels within 3 arcsec of the
+  center.
 - GALFIT leaves these pixels out.
 - `<tag>-mask.fits` and the mask-fraction columns do not include them.
 - `NSATPIX_CORE_R` and `NSATPIX_CORE_H` count saturated pixels within 3 arcsec
