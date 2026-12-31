@@ -1186,6 +1186,45 @@ def plot_image(data):
 
 
 
+def fill_missing_color(gr_col, galaxy_region, min_pixels=100):
+    """
+    Replace missing g-r pixels with the median g-r of the galaxy.
+
+    Pixels too faint for a g-r measurement would otherwise get no color
+    correction.
+
+    Parameters
+    ----------
+    gr_col : 2D array
+        g-r image, NaN where there is no measurement.
+    galaxy_region : 2D bool or None
+        Pixels that belong to the target galaxy.
+    min_pixels : int
+        Minimum number of galaxy pixels with a measured color.
+
+    Returns
+    -------
+    filled : 2D array
+        Copy of gr_col with missing pixels filled. Unchanged if there are too
+        few galaxy pixels with a color.
+    median_gr : float
+        Median g-r of the galaxy, or NaN if it could not be measured.
+    """
+    filled = np.array(gr_col, dtype=float)
+    good = np.isfinite(filled)
+
+    ngood = 0 if galaxy_region is None else np.count_nonzero(good & galaxy_region)
+    if ngood < min_pixels:
+        print(f"WARNING: only {ngood} galaxy pixels have g-r; not filling missing g-r")
+        return filled, np.nan
+
+    median_gr = float(np.median(filled[good & galaxy_region]))
+    filled[~good] = median_gr
+    print(f"Filled {np.count_nonzero(~good)} missing g-r pixels with galaxy median {median_gr:.3f}")
+
+    return filled, median_gr
+
+
 def make_cs_gr_image(
     cutdir,
     maskfile=None,
@@ -1316,6 +1355,28 @@ def make_cs_gr_image(
             smooth_kernel=smooth_kernel,
         )
 
+    # ------------------------------------------------------------
+    # Segmentation region for the median color and auto continuum scaling
+    # ------------------------------------------------------------
+    if not os.path.exists(segfile):
+        print(f"WARNING: missing photutils segmentation; creating {segfile}")
+        segfile = make_simple_photutils_segmentation(
+            Rfile,
+            segfile,
+            maskfile=maskfile,
+        )
+
+    galaxy_region = get_galaxy_region_from_segmap(
+        segfile,
+        mask=scale_mask,
+        meta=meta,
+        search_radius=10,
+    )
+
+    # Use the galaxy's median color where g-r is missing. The saved g-r image
+    # is not changed.
+    gr_col, median_gr = fill_missing_color(gr_col, galaxy_region)
+
     usemask = np.isfinite(gr_col)
 
     with fits.open(Hfile) as hhdu, fits.open(Rfile) as rhdu:
@@ -1399,23 +1460,8 @@ def make_cs_gr_image(
         data_r_to_Ha = data_r_to_Ha * delta_flux
 
         # ------------------------------------------------------------
-        # Segmentation region for auto continuum scaling
+        # Auto continuum scaling
         # ------------------------------------------------------------
-        if not os.path.exists(segfile):
-            print(f"WARNING: missing photutils segmentation; creating {segfile}")
-            segfile = make_simple_photutils_segmentation(
-                Rfile,
-                segfile,
-                maskfile=maskfile,
-            )
-
-        galaxy_region = get_galaxy_region_from_segmap(
-            segfile,
-            mask=scale_mask,
-            meta=meta,
-            search_radius=10,
-        )
-
         if galaxy_region is None:
             print("WARNING: no galaxy region found; using extra_scale=1.0")
             extra_scale = 1.0
@@ -1505,6 +1551,8 @@ def make_cs_gr_image(
         h_header.set("FILT_COR", float(f"{halpha_filter_cor:.4f}"), "Filter transmission correction")
         h_header.set("FLTRATIO", float(f"{rscale:.8f}"), "r-to-Halpha scale from PHOTZP")
         h_header.set("FLTRMET", float(f"{rscale_meta:.8f}"), "metadata filter_ratio")
+        if np.isfinite(median_gr):
+            h_header.set("GRMED", float(f"{median_gr:.4f}"), "Galaxy median g-r, used where g-r is missing")
         h_header.set("CONTOSUB", float(f"{cont_oversub:.4f}"), "Continuum oversubtraction correction")
         h_header.set("MWEXTCOR", float(f"{halpha_extinction_correction:.4f}"), "MW extinction correction")
         h_header.set("HACEN_A", float(f"{hfilter_center_A:.2f}"), "Halpha filter center Angstrom")
