@@ -525,6 +525,12 @@ def initialize_result_row():
     row["ELL0_NTOTPIX"] = np.nan
     row["NSATPIX_CORE_R"] = 0
     row["NSATPIX_CORE_H"] = 0
+
+    # ---------- limits from saturated pixels in the galaxy ----------
+    row["R_FLUX_LOWER_LIMIT"] = False
+    row["H_FLUX_CORE_EXCLUDED"] = False
+    row["H_TOT_FLUX_CGS_UPLIM"] = np.nan
+    row["CSGR_H_TOT_FLUX_CGS_UPLIM"] = np.nan
     
 
     # ---------- cutout properties ----------
@@ -1476,6 +1482,20 @@ def load_gaia_table(params, args, logger):
 
 # saturated pixels this close to the galaxy center count as a saturated core
 SATURATED_CORE_RADIUS_ARCSEC = 3.0
+
+
+def add_saturated_core_limits(row, e, prefix=""):
+    """
+    Flag fluxes affected by saturated pixels, and save the Halpha upper limit.
+
+    The r-band flux includes the saturated pixels, so it is a lower limit. The
+    Halpha flux leaves them out. The upper limit adds them back in.
+    """
+    npix_r, npix_h, core_flux = e.get_saturated_core()
+    row["R_FLUX_LOWER_LIMIT"] = bool(npix_r > 0)
+    row["H_FLUX_CORE_EXCLUDED"] = bool(npix_r + npix_h > 0)
+    if npix_r + npix_h > 0:
+        row[f"{prefix}H_TOT_FLUX_CGS_UPLIM"] = row[f"{prefix}H_TOT_FLUX_CGS"] + core_flux
 
 
 def build_mask_for_cutout(
@@ -2813,6 +2833,7 @@ def main():
         )
 
         row.update(profile_results)
+        add_saturated_core_limits(row, e)
         row["PROFILES_SEC"] = _scalar(time.perf_counter() - t0)        
 
     # Write/update per-galaxy results row
@@ -2902,6 +2923,7 @@ def main():
                 )
 
                 row.update(prefix_dict_keys(profile_results_gr, "CSGR"))
+                add_saturated_core_limits(row, e_gr, prefix="CSGR_")
 
             add_sourcecatalog_moments(row, e_gr, prefix1="CSGR_R", prefix2="CSGR_H",pixel_scale = float(pixscale))
             row["CSGR_SEC"] = _scalar(time.perf_counter() - t0)

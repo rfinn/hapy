@@ -646,6 +646,7 @@ def run_statmorph_for_photometry(
     image2: Optional[np.ndarray] = None,
     psf2: Optional[np.ndarray] = None,
     weightmap2=None,
+    mask2: Optional[np.ndarray] = None,
     make_fig: bool = True,
     make_diag: bool = False,
     diag_prefix: Optional[str] = None,
@@ -653,8 +654,10 @@ def run_statmorph_for_photometry(
 ) -> MorphologyResult:
     """
     High-level helper: build single-object segmap and run statmorph
-    on image and optional image2.
+    on image and optional image2. mask2 is the mask for image2 (default: mask).
     """
+    if mask2 is None:
+        mask2 = mask
     segmap = make_object_segmap(segmentation_data, object_label)
 
     label1 = f"{diag_prefix or 'obj'} image1"
@@ -682,7 +685,7 @@ def run_statmorph_for_photometry(
             image=image2,
             segmap=segmap,
             gain=gain,
-            mask=mask,
+            mask=mask2,
             weightmap=weightmap2,
             psf=psf2,
             make_fig=make_fig,

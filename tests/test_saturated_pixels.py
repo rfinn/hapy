@@ -6,6 +6,7 @@ from astropy.wcs import WCS
 
 from hapy.hatools.coadd_images import CoaddImage
 from hapy.imagetools.imutils import estimate_and_subtract_sky, find_saturated_pixels
+from hapy.scripts.run_analysis import add_saturated_core_limits
 
 
 def make_image():
@@ -66,3 +67,26 @@ def test_cutout_records_saturated_pixels(tmp_path):
     assert status == "ok"
     assert coadd.saturated.sum() == core.sum() == hdr["NSATPIX"]
     assert np.all(cut[coadd.saturated] > 400)
+
+
+class FakePhotometry:
+    def __init__(self, npix_r, npix_h, core_flux):
+        self.core = (npix_r, npix_h, core_flux)
+
+    def get_saturated_core(self):
+        return self.core
+
+
+def test_saturated_core_limits():
+    row = {"H_TOT_FLUX_CGS": 2.0, "H_TOT_FLUX_CGS_UPLIM": np.nan}
+    add_saturated_core_limits(row, FakePhotometry(0, 0, 0.0))
+    assert not row["R_FLUX_LOWER_LIMIT"] and not row["H_FLUX_CORE_EXCLUDED"]
+    assert np.isnan(row["H_TOT_FLUX_CGS_UPLIM"])
+
+    add_saturated_core_limits(row, FakePhotometry(40, 0, 0.5))
+    assert row["R_FLUX_LOWER_LIMIT"] and row["H_FLUX_CORE_EXCLUDED"]
+    assert row["H_TOT_FLUX_CGS_UPLIM"] == 2.5
+
+    # saturated in the narrowband too, so there is no upper limit
+    add_saturated_core_limits(row, FakePhotometry(40, 5, np.nan))
+    assert np.isnan(row["H_TOT_FLUX_CGS_UPLIM"])

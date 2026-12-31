@@ -670,19 +670,26 @@ class EllipsePhotometry():
                 self.masked_image2 = self.image2
                 self.image2_for_ellipse = np.asarray(self.image2, dtype=float)
         
-        # Saturated pixels are kept separate from the object mask. They hold real
-        # but unreliable values: good enough to detect the galaxy and find its
-        # center, but not to measure flux, Gini, M20 or clumps.
+        # Pixels flagged as saturated or bleed are kept separate from the object
+        # mask. Their r values are too low but still useful, so the r-band
+        # measurements include them, as lower limits. In the continuum-subtracted
+        # image they leave false Halpha, so measure_mask keeps them out of the
+        # image2 flux, Gini, M20 and clumps.
         self.satmask = None
+        self.satmask_r = None
+        self.satmask_h = None
         self.measure_mask = self.boolmask
         if saturated is not None:
-            satmask = fits.getdata(saturated) > 0
+            satdata = fits.getdata(saturated).astype(int)
+            satmask = satdata > 0
             if satmask.shape != self.image.shape:
                 raise ValueError(
                     f"{saturated} has shape {satmask.shape}, but the image has {self.image.shape}"
                 )
             if np.any(satmask):
                 self.satmask = satmask
+                self.satmask_r = (satdata & 1) > 0
+                self.satmask_h = (satdata & 2) > 0
                 if self.boolmask is None:
                     self.measure_mask = satmask
                 else:
@@ -1112,14 +1119,40 @@ class EllipsePhotometry():
         self.sky_noise = np.mean(self.threshold)/snrcut
 
 
+    def get_saturated_core(self):
+        """
+        Summarize the saturated pixels that belong to the target galaxy.
+
+        Returns
+        -------
+        npix_r, npix_h : int
+            Pixels flagged in the r-band and narrowband images.
+        flux2_erg : float
+            Flux that image2 holds in those pixels. The image2 measurements
+            leave it out. NaN when a narrowband pixel is flagged, because the
+            sum is then not an upper limit.
+        """
+        if self.satmask is None:
+            return 0, 0, 0.0
+
+        in_galaxy = self.segmentation.data == self.cat.label[self.objectIndex]
+        if self.boolmask is not None:
+            in_galaxy = in_galaxy & ~self.boolmask
+
+        npix_r = int(np.sum(in_galaxy & self.satmask_r))
+        npix_h = int(np.sum(in_galaxy & self.satmask_h))
+
+        flux2_erg = np.nan
+        if self.image2 is not None and npix_h == 0:
+            core = in_galaxy & self.satmask & np.isfinite(self.image2)
+            flux2_erg = float(self.uconversion2 * np.sum(self.image2[core]))
+        return npix_r, npix_h, flux2_erg
+
     def get_all_M20(self):
         # as a kludge, I am going to set all objects' M20 equal to this value
         # in the end, I will only keep the value for the central object...
-        cat = self.cat
-        if self.satmask is not None:
-            cat = SourceCatalog(self.image, self.segmentation, mask=self.measure_mask)
-        myM20 = get_M20(cat,self.objectIndex)
-        M20 = morph.m20_from_sourcecatalog(cat, self.objectIndex)
+        myM20 = get_M20(self.cat,self.objectIndex)
+        M20 = morph.m20_from_sourcecatalog(self.cat, self.objectIndex)
         print(f"comparing myM20={myM20:.3f} vs chatgptM20={M20:.3f}")
         allM20 = M20*np.ones(len(self.cat))
         self.cat.add_extra_property('M20',allM20)
@@ -1277,7 +1310,7 @@ class EllipsePhotometry():
             raise RuntimeError("statmorph not installed; install extras to run morphology") from e
 
         object_label = int(self.cat.label[self.objectIndex])
-        mask = self.measure_mask
+        mask = (self.mask_image > 0) if self.mask_image is not None else None
 
         stem1 = str(Path(self.image_name).with_suffix(""))
         stem2 = str(Path(self.image2_name).with_suffix("")) if self.image2_name else None
@@ -1293,6 +1326,7 @@ class EllipsePhotometry():
             object_label=1,
             gain=float(self.gain),
             mask=mask,
+            mask2=self.measure_mask,
             psf=getattr(self, "psf_data", None),
             image2=self.image2 if self.image2_flag else None,
             psf2=getattr(self, "hpsf_data", None),
@@ -1508,8 +1542,6 @@ class EllipsePhotometry():
             morph.r_threshold = self.r_gini_threshold
 
             rmask = np.asarray(self.r_gini_mask, dtype=bool) if self.r_gini_mask is not None else None
-            if rmask is not None and self.satmask is not None:
-                rmask = rmask & ~self.satmask
             if rmask is None or np.sum(rmask) == 0:
                 self.HAPY_MORPH_FLAG |= 1
                 morph.flag = self.HAPY_MORPH_FLAG
@@ -1615,18 +1647,26 @@ class EllipsePhotometry():
             # -------------------------------------------------
             # Halpha mask, SNP, Gini image
             # -------------------------------------------------
-            hvals = np.array(self.image2[rmask], dtype=float)
+            hmask = rmask if self.satmask is None else (rmask & ~self.satmask)
+            if np.sum(hmask) == 0:
+                self.HAPY_MORPH_FLAG |= 1
+                morph.flag = self.HAPY_MORPH_FLAG
+                morph.note = "No unsaturated pixels for Halpha morphology"
+                self.HAPY_MORPH_OK = False
+                morph.ok = False
+                return
+            hvals = np.array(self.image2[hmask], dtype=float)
             det_mask_1d = np.isfinite(hvals) & (hvals >= threshold)
 
             self.hapy_ha_detect = np.zeros_like(self.image2, dtype=bool)
-            self.hapy_ha_detect[rmask] = det_mask_1d
+            self.hapy_ha_detect[hmask] = det_mask_1d
             morph.h_detect_mask = self.hapy_ha_detect
 
             self.H_HAPY_NPIX = int(np.sum(det_mask_1d))
             morph.h_npix = self.H_HAPY_NPIX
 
             self.H_HAPY_FILLFRAC = (
-                self.H_HAPY_NPIX / self.R_HAPY_NPIX if self.R_HAPY_NPIX > 0 else np.nan
+                self.H_HAPY_NPIX / int(np.sum(hmask))
             )
             morph.h_fillfrac = self.H_HAPY_FILLFRAC
 
@@ -1648,7 +1688,7 @@ class EllipsePhotometry():
             hvals_for_morph[~det_mask_1d] = 0.0
 
             self.ha_gini_image = np.full_like(self.image2, np.nan, dtype=float)
-            self.ha_gini_image[rmask] = hvals_for_morph
+            self.ha_gini_image[hmask] = hvals_for_morph
             morph.h_gini_image = self.ha_gini_image
 
             # -------------------------------------------------
@@ -1658,17 +1698,17 @@ class EllipsePhotometry():
             morph.h_gini = self.H_HAPY_GINI
 
             ha_morph_image = np.zeros_like(self.image2, dtype=float)
-            ha_morph_image[rmask] = hvals_for_morph
+            ha_morph_image[hmask] = hvals_for_morph
 
             self.H_HAPY_M20, self.H_HAPY_MTOT, self.H_HAPY_M20SUM = compute_m20(
-                ha_morph_image, rmask, xc=xc_r, yc=yc_r
+                ha_morph_image, hmask, xc=xc_r, yc=yc_r
             )
             morph.h_m20 = self.H_HAPY_M20
             morph.h_mtot = self.H_HAPY_MTOT
             morph.h_m20sum = self.H_HAPY_M20SUM
 
             self.H_HAPY_FLUX_SEG, self.H_HAPY_MTOT2, self.H_HAPY_RMOM, _, _ = compute_second_moment_metrics(
-                ha_morph_image, rmask, xc=xc_r, yc=yc_r
+                ha_morph_image, hmask, xc=xc_r, yc=yc_r
             )
 
             morph.h_flux_seg = self.H_HAPY_FLUX_SEG
@@ -1677,7 +1717,7 @@ class EllipsePhotometry():
 
 
             self.H_HAPY_ASYM, self.H_HAPY_ASYM_ERR, self.H_HAPY_ASYM_CENTER, self.H_HAPY_ASYM_GRID = compute_asymmetry(
-                ha_morph_image, rmask, xc=xc_r, yc=yc_r, search_radius=1, step=1.0
+                ha_morph_image, hmask, xc=xc_r, yc=yc_r, search_radius=1, step=1.0
             )
             print(f"DEBUG in photometry, H_HAPY_ASYM={self.H_HAPY_ASYM}")            
             morph.h_asym = self.H_HAPY_ASYM
@@ -2239,13 +2279,8 @@ class EllipsePhotometry():
         self.eps_guess = 1.0 - self.b_guess / self.sma_guess
 
         # Source properties from photutils catalog.
-        gini_obj = obj
-        if self.satmask is not None:
-            gini_obj = SourceCatalog(
-                self.image, self.segmentation, mask=self.measure_mask
-            )[self.objectIndex]
-        self.gini = float(gini_obj.gini) if np.isfinite(gini_obj.gini) else np.nan
-        self.source_sum = float(gini_obj.segment_flux)
+        self.gini = float(obj.gini) if np.isfinite(obj.gini) else np.nan
+        self.source_sum = float(obj.segment_flux)
         self.sky_centroid = obj.sky_centroid
 
         # Orientation in radians, CCW from +x axis.
@@ -3174,8 +3209,6 @@ class EllipsePhotometry():
 
         if self.mask_flag:
             combined_mask |= self.boolmask
-        if self.satmask is not None:
-            combined_mask |= self.satmask
         self.combined_mask1 = combined_mask
 
         
@@ -3977,6 +4010,8 @@ class EllipsePhotometry():
         snr_total,
         snr_per_pixel,
         snr_image_units,
+        area_unmasked=None,
+        masked_fraction=None,
     ):
         """
         Build one photometry table (R or image2).
@@ -3991,8 +4026,8 @@ class EllipsePhotometry():
             "sma_arcsec": self.apertures_a * self.pixel_scale,
             "sma_pix": self.apertures_a,
             "area_total_pix": self.area_total,
-            "area_unmasked_pix": self.area_unmasked,
-            "masked_fraction": self.masked_fraction,
+            "area_unmasked_pix": self.area_unmasked if area_unmasked is None else area_unmasked,
+            "masked_fraction": self.masked_fraction if masked_fraction is None else masked_fraction,
             "flux_cum": flux,
             "flux_cum_err": flux_err,
             "sb_avg": sb,
@@ -4058,6 +4093,8 @@ class EllipsePhotometry():
         # --- image2 table ---
         if self.image2_flag:
             t2 = self._build_phot_table(
+                area_unmasked=self.area_unmasked2,
+                masked_fraction=self.masked_fraction2,
                 flux=self.flux2,
                 flux_err=self.flux2_err,
                 sb=self.sb2,
