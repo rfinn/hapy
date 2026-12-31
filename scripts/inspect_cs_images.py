@@ -35,7 +35,10 @@ from astropy.table import Table
 from astropy.io import fits
 from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
-from hapy.utils.results_table import add_science_ready_columns
+from hapy.utils.results_table import (
+    add_science_ready_columns,
+    apply_filter_corrections,
+)
 
 
 TEL_PRIORITY = {
@@ -1226,6 +1229,9 @@ def main():
 
         if "TAG" not in tab.colnames:
             raise ValueError("Expected a TAG column in merged_results table.")
+
+        # correct the Halpha fluxes before scoring the duplicates
+        tab = apply_filter_corrections(tab)
 
         norms = {
             "R_FWHM_PSF": finite_median(tab, "R_FWHM_PSF"),

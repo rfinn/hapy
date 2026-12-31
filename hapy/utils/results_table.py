@@ -17,6 +17,8 @@ table-level logic used across QC, validation, and science scripts.
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 from astropy.table import Table
 from astropy.table import Column
@@ -36,7 +38,8 @@ QC_DEFAULTS = {
     "ha_npix_min_extent": 50,
     "ha_npix_min_morph": 100,
     "ha_snr_det_min": 3.0,
-    "filter_correction_warn": 1.2,
+    "filter_correction_warn": 1.5,
+    "filter_correction_warn_morph": 1.2,
 }
 
 
@@ -578,7 +581,9 @@ def add_center_offset_flags(tab, warn_arcsec=2.0, severe_arcsec=5.0):
 
     return tab
 
-def build_row_qc_flags(tab, max_ha_filter_correction: float = 1.2) -> dict[str, np.ndarray]:
+def build_row_qc_flags(
+    tab, max_ha_filter_correction: float = QC_DEFAULTS["filter_correction_warn"]
+) -> dict[str, np.ndarray]:
     """
     Unified row-level QC flags for merged HAPY results.
 
@@ -892,7 +897,10 @@ def build_row_qc_flags(tab, max_ha_filter_correction: float = 1.2) -> dict[str, 
 #     return tab
 
 
-def add_qc_columns(tab: Table, max_ha_filter_correction: float = 1.2) -> Table:
+def add_qc_columns(
+    tab: Table,
+    max_ha_filter_correction: float = QC_DEFAULTS["filter_correction_warn"],
+) -> Table:
     """
     Attach QC columns from build_row_qc_flags() to the table.
 
@@ -1151,7 +1159,70 @@ def correct_saturated_limits(tab):
     return tab
 
 
-def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
+def get_halpha_flux_columns(tab, prefix=""):
+    """Halpha columns in erg/s/cm^2, with their errors and upper limits."""
+    return [
+        c for c in tab.colnames
+        if re.fullmatch(prefix + r"H\w*_FLUX_CGS(_ERR|_UPLIM)?", c)
+    ]
+
+
+def apply_filter_corrections(tab):
+    """
+    Correct Halpha fluxes for the filter transmission at each galaxy's velocity.
+
+    FILTER_CORRECTION is updated for filters with an entry in filter_shift
+    (hapy.hatools.filter_transmission). FILTER_CORRECTION_CSGR keeps the value
+    that make_cs_gr.py already applied to the CS-gr image.
+
+    CS-ZP images have no filter correction, so H*_FLUX_CGS is multiplied by
+    FILTER_CORRECTION. CSGR_H*_FLUX_CGS is multiplied by
+    FILTER_CORRECTION / FILTER_CORRECTION_CSGR. Magnitudes match the fluxes.
+
+    Sizes, morphology, sky noise and fluxes in image units are not changed.
+    HAFLUX_FILTER_CORRECTED marks a corrected table, so that running this again
+    does nothing.
+    """
+    if "HAFLUX_FILTER_CORRECTED" in tab.colnames:
+        return tab
+
+    from hapy.hatools.filter_transmission import FilterTrace, filter_shift
+
+    applied = safe_float_array(tab, "FILTER_CORRECTION")
+    correction = applied.copy()
+    names = np.array([str(x).strip() for x in tab["HFILTER_FILENAME"]])
+    velocity = safe_float_array(tab, "VR")
+
+    for name in filter_shift:
+        rows = np.where((names == name) & np.isfinite(applied))[0]
+        if len(rows) == 0:
+            continue
+        trace = FilterTrace(
+            str(tab["HFILTER"][rows[0]]).strip(),
+            instrument=str(tab["TELESCOPE"][rows[0]]).strip(),
+        )
+        redshift = velocity[rows] / 3.0e5  # same c as the cutout stage
+        correction[rows] = trace.get_trans_correction(redshift)
+
+    tab["FILTER_CORRECTION"] = correction
+    tab["FILTER_CORRECTION_CSGR"] = applied
+
+    for prefix, factor in [("", correction), ("CSGR_", correction / applied)]:
+        for col in get_halpha_flux_columns(tab, prefix):
+            tab[col] = tab[col] * factor
+        col = f"{prefix}H_PETRO_MAG"
+        if col in tab.colnames:
+            tab[col] = tab[col] - 2.5 * np.log10(factor)
+
+    tab["HAFLUX_FILTER_CORRECTED"] = np.isfinite(correction)
+    return tab
+
+
+def add_science_ready_columns(
+    tab,
+    max_ha_filter_correction=QC_DEFAULTS["filter_correction_warn"],
+    max_morph_filter_correction=QC_DEFAULTS["filter_correction_warn_morph"],
+):
     """
     Add the sample-selection flags, replacing any existing values.
 
@@ -1163,6 +1234,8 @@ def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
     HCLEAN           : CLEAN and no FILTER_WARNING
     SCIENCE_READY    : HCLEAN, reviewed (CATALOG_USE is CLEAN or USE), and
                        no saturated r-band core
+    HMORPH_READY     : SCIENCE_READY, with the stricter filter-correction limit
+                       for Halpha morphology and sizes
 
     These describe each observation. To get one row per galaxy, also require
     USE_FOR_SCIENCE.
@@ -1199,6 +1272,10 @@ def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
     tab["CLEAN"] = clean
     tab["HCLEAN"] = hclean
     tab["SCIENCE_READY"] = hclean & reviewed & ~saturated
+    morph_warning = np.isfinite(flags["FILTER_CORR"]) & (
+        flags["FILTER_CORR"] > max_morph_filter_correction
+    )
+    tab["HMORPH_READY"] = tab["SCIENCE_READY"] & ~morph_warning
 
     return tab
 

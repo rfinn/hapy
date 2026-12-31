@@ -48,6 +48,14 @@ filter_center_width = {
     
 
 
+# Wavelength shift (Angstrom) between the lab filter curve and the filter on the
+# telescope; negative is blueward. The INT Halpha value comes from comparing
+# HAPY fluxes with SDSS spectra (2026-12-31; plausible range -4.5 to -9).
+filter_shift = {
+    'WFC-Ha-197.fits': -7.0,
+}
+
+
 instrument_to_prefix = {'INT':'WFC','BOK':'90prime','HDI':'HDI','MOS':'MOS'}
 
 hafilter_to_suffix = {4:'Ha+4nm',8:'Ha+8nm',12:'Ha+12nm',16:'Ha+16nm',\
@@ -177,6 +185,8 @@ class FilterTrace():
             ftab = Table.read(self.halpha_filtername)
             self.wave = ftab['wavelength']
             self.trans = ftab['transmission']
+            name = os.path.basename(self.halpha_filtername)
+            self.wave = self.wave + filter_shift.get(name, 0.)
         
             
     def read_filter_old(self):

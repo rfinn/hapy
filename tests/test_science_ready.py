@@ -7,7 +7,11 @@ import numpy as np
 import pytest
 from astropy.table import Table
 
-from hapy.utils.results_table import add_science_ready_columns, get_core_alt_tags
+from hapy.utils.results_table import (
+    add_science_ready_columns,
+    apply_filter_corrections,
+    get_core_alt_tags,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SATURATED_TAG = "VFID1589-NGC5198-BOK-20210315-VFID1573"
@@ -27,7 +31,7 @@ def make_table():
         "TAG": ["VFID0000-A", "VFID0001-B", "VFID0002-C", "VFID0003-D",
                 SATURATED_TAG, "VFID0005-F"],
         "CATALOG_USE": ["CLEAN", "CAUTION", "", "CLEAN", "CLEAN", "USE"],
-        "FILTER_CORRECTION": [1.0, 1.0, 1.0, 1.5, 1.0, 1.1],
+        "FILTER_CORRECTION": [1.0, 1.0, 1.0, 1.6, 1.0, 1.1],
         "PHOT_OK": np.ones(n, bool),
         "MASK_OK": np.ones(n, bool),
         "BRIGHT_STAR_FLAG": np.zeros(n, bool),
@@ -89,3 +93,54 @@ def test_merge_date_works_for_any_year():
         assert get_merge_date(f"merged_results_virgo_{date}_with_best_duplicate") == date
     with pytest.raises(ValueError, match="--outfile"):
         get_merge_date("merged_results")
+
+
+def test_filter_correction_limits():
+    tab = make_table()
+    tab["FILTER_CORRECTION"] = [1.4, 1.0, 1.0, 1.51, 1.0, 1.2]
+    tab = add_science_ready_columns(tab)
+    assert list(tab["SCIENCE_READY"]) == [True, False, False, False, False, True]
+    assert list(tab["HMORPH_READY"]) == [False] * 5 + [True]
+
+
+def make_flux_table():
+    return Table({
+        "TELESCOPE": ["INT", "INT", "INT", "BOK"],
+        "HFILTER": ["Halpha", "Halpha", "Ha6657", "Ha4nm"],
+        "HFILTER_FILENAME": ["WFC-Ha-197.fits", "WFC-Ha-197.fits",
+                             "WFC-Ha-227.fits", "90prime-Ha+4nm.fits"],
+        "VR": [1500.0, 2000.0, 2900.0, 2000.0],
+        "FILTER_CORRECTION": [1.084, 1.050, 1.9, 1.029],
+        "H_TOT_FLUX_CGS": np.ones(4),
+        "H_TOT_FLUX_CGS_ERR": np.full(4, 0.1),
+        "H_PETRO_MAG": np.full(4, 15.0),
+        "CSGR_H_TOT_FLUX_CGS": np.ones(4),
+        "R24_FLUX_CGS": np.ones(4),
+        "H50_ARCSEC": np.ones(4),
+    })
+
+
+def test_filter_corrections():
+    old = np.array(make_flux_table()["FILTER_CORRECTION"])
+    tab = apply_filter_corrections(make_flux_table())
+    new = np.array(tab["FILTER_CORRECTION"])
+
+    # only the INT Halpha filter has a shift, and it matters at 2000 km/s
+    assert np.allclose(new[2:], old[2:])
+    assert new[0] == pytest.approx(1.05, abs=0.03)
+    assert new[1] == pytest.approx(1.63, abs=0.05)
+    assert np.allclose(tab["FILTER_CORRECTION_CSGR"], old)
+
+    assert np.allclose(tab["H_TOT_FLUX_CGS"], new)
+    assert np.allclose(tab["H_TOT_FLUX_CGS_ERR"], 0.1 * new)
+    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS"], new / old)
+    assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(new))
+    assert np.allclose(tab["R24_FLUX_CGS"], 1)
+    assert np.allclose(tab["H50_ARCSEC"], 1)
+
+
+def test_filter_corrections_are_applied_once():
+    once = apply_filter_corrections(make_flux_table())
+    flux = np.array(once["H_TOT_FLUX_CGS"])
+    twice = apply_filter_corrections(once.copy())
+    assert np.array_equal(twice["H_TOT_FLUX_CGS"], flux)
