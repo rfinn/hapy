@@ -40,7 +40,8 @@ QC_DEFAULTS = {
 }
 
 
-# observations with saturated r-band cores, one TAG per row
+# observations with saturated r-band cores, one TAG per row. CORE_ALT_TAG is the
+# observation to use instead for total Halpha flux and sizes, if there is one.
 SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
 
 # this many saturated pixels near the center count as a saturated core
@@ -1101,6 +1102,23 @@ def get_saturated_core_mask(tab):
     return saturated
 
 
+def get_core_alt_tags(tab):
+    """
+    Return the observation to use for total Halpha flux and sizes when the
+    r-band core is saturated. Blank when there is none.
+    """
+    if "TAG" not in tab.colnames:
+        return np.full(len(tab), "", dtype="U1")
+
+    listed = Table.read(SATURATED_CORE_FILE, format="ascii.csv")
+    alt_tags = {
+        str(row["TAG"]).strip(): str(row["CORE_ALT_TAG"]).strip()
+        for row in listed
+        if not np.ma.is_masked(row["CORE_ALT_TAG"])
+    }
+    return np.array([alt_tags.get(str(x).strip(), "") for x in tab["TAG"]], dtype=str)
+
+
 def correct_saturated_limits(tab):
     """
     Keep the saturation limits only where they describe a saturated core.
@@ -1139,6 +1157,8 @@ def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
 
     FILTER_WARNING   : Halpha filter correction above the limit
     BLANK_BOK_R_CORE : saturated r-band core (see saturated_r_cores.csv)
+    CORE_ALT_TAG     : observation to use for total Halpha flux and sizes when
+                       the core is saturated
     CLEAN            : passes get_clean_science_mask()
     HCLEAN           : CLEAN and no FILTER_WARNING
     SCIENCE_READY    : HCLEAN, reviewed (CATALOG_USE is CLEAN or USE), and
@@ -1175,6 +1195,7 @@ def add_science_ready_columns(tab, max_ha_filter_correction=1.2):
 
     tab["FILTER_WARNING"] = flags["FILTER_WARNING"]
     tab["BLANK_BOK_R_CORE"] = saturated
+    tab["CORE_ALT_TAG"] = get_core_alt_tags(tab)
     tab["CLEAN"] = clean
     tab["HCLEAN"] = hclean
     tab["SCIENCE_READY"] = hclean & reviewed & ~saturated

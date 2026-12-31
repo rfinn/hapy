@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from astropy.table import Table
 
-from hapy.utils.results_table import add_science_ready_columns
+from hapy.utils.results_table import add_science_ready_columns, get_core_alt_tags
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SATURATED_TAG = "VFID1589-NGC5198-BOK-20210315-VFID1573"
@@ -46,6 +46,19 @@ def test_saturated_pixels_near_center():
     tab = add_science_ready_columns(tab)
     assert list(tab["BLANK_BOK_R_CORE"]) == [True, False, False, False, True, False]
     assert list(tab["SCIENCE_READY"]) == [False] * 5 + [True]
+
+
+def test_core_alt_tag():
+    tags = [
+        "VFID2648-CGCG186-009-BOK-20210418-VFID2704",
+        "VFID0520-NGC3796-BOK-20210417-VFID0520",
+        "not-saturated",
+    ]
+    assert list(get_core_alt_tags(Table({"TAG": tags}))) == [
+        "VFID2648-CGCG186-009-HDI-20200229-p018",
+        "",
+        "",
+    ]
 
 
 def test_unobserved_galaxies_are_false(tmp_path):

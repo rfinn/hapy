@@ -29,7 +29,8 @@
 - The flags describe each observation. For one row per galaxy in the merged
   catalog, also require `USE_FOR_SCIENCE`.
 - Saturated cores are listed by `TAG` in `hapy/utils/saturated_r_cores.csv`.
-  Add new ones there. Results from new cutouts are also flagged when
+  Add new ones there. `CORE_ALT_TAG` in the same file names the observation to
+  use for total Halpha flux and sizes. It is blank when there isn't one. Results from new cutouts are also flagged when
   `NSATPIX_CORE_R` is 5 or more. Saturated cores affect total Halpha flux, sizes, Gini and M20. For
   work on the disk only, use `HCLEAN`, which keeps these galaxies.
 
