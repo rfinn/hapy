@@ -197,6 +197,10 @@ def coerce_columns_to_reference_dtype(tab, reference_table):
         this_kind = np.dtype(this_dtype).kind
 
 
+        # the first table's string width would cut off longer values
+        if ref_kind in ("U", "S"):
+            ref_dtype = ref_kind
+
         try:
             tab[col] = np.array(tab[col], dtype=ref_dtype)
         except Exception:
