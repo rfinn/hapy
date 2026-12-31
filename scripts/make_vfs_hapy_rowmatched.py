@@ -12,6 +12,7 @@ merged_results_virgo_20260514_with_best_duplicate_vfs_rowmatched.fits
 """
 
 import argparse
+import re
 import numpy as np
 from pathlib import Path
 from astropy.table import Table
@@ -112,6 +113,19 @@ def make_vfs_hapy_rowmatched(tab, n_vfs=6780):
     return outtab
 
 
+def get_merge_date(stem):
+    """
+    Return the date (YYYYMMDD) in a merged table name, such as
+    merged_results_virgo_20261231_with_best_duplicate.
+    """
+    for part in stem.split("_"):
+        if re.fullmatch(r"20\d{6}", part):
+            return part
+    raise ValueError(
+        f"No date like 20261231 found in {stem}. Use --outfile to name the output."
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Create a VFS-row-matched HAPY table ordered by VFID."
@@ -158,13 +172,8 @@ def main():
     from datetime import datetime
     today = datetime.now().strftime("%Y%m%d")
 
-    name_parts = str(infile.stem).split('_')
-    for t in name_parts:
-        if t.startswith('2026'):
-            merge_date = t
-            break
-    #merge_date = t[-1].replace(".fits","")
     if args.outfile is None:
+        merge_date = get_merge_date(infile.stem)
         outfile = infile.parent / f"vf_v2_hapy_v{merge_date}_{today}.fits"
     else:
         outfile = Path(args.outfile)

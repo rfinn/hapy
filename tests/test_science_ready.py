@@ -4,12 +4,21 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 from astropy.table import Table
 
 from hapy.utils.results_table import add_science_ready_columns, get_core_alt_tags
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SATURATED_TAG = "VFID1589-NGC5198-BOK-20210315-VFID1573"
+
+
+def load_rowmatched():
+    path = SCRIPTS / "make_vfs_hapy_rowmatched.py"
+    spec = importlib.util.spec_from_file_location("rowmatched", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def make_table():
@@ -62,10 +71,7 @@ def test_core_alt_tag():
 
 
 def test_unobserved_galaxies_are_false(tmp_path):
-    path = SCRIPTS / "make_vfs_hapy_rowmatched.py"
-    spec = importlib.util.spec_from_file_location("rowmatched", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_rowmatched()
 
     tab = Table({"VFID": ["VFID0001"], "USE_FOR_SCIENCE": [True],
                  "SCIENCE_READY": [True]})
@@ -75,3 +81,11 @@ def test_unobserved_galaxies_are_false(tmp_path):
     assert list(out["USE_FOR_SCIENCE"]) == [False, True, False]
     assert list(out["SCIENCE_READY"]) == [False, True, False]
     assert list(out["HAPY_HAS_OBS"]) == [False, True, False]
+
+
+def test_merge_date_works_for_any_year():
+    get_merge_date = load_rowmatched().get_merge_date
+    for date in ["20260628", "20261231", "20270105"]:
+        assert get_merge_date(f"merged_results_virgo_{date}_with_best_duplicate") == date
+    with pytest.raises(ValueError, match="--outfile"):
+        get_merge_date("merged_results")
