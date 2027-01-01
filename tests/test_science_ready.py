@@ -151,11 +151,14 @@ def test_uncorrected_fluxes_are_kept():
     old = np.array(tab["FILTER_CORRECTION"])
     tab["H_TOT_FLUX_CGS_UPLIM"] = [2.0, 0.5, 2.0, 2.0]  # the second is no limit
     tab["NSATPIX_CORE_R"] = [100] * 4
+    tab["RFILTER_FILENAME"] = ["WFC-SDSSr-214.fits"] * 3 + ["BOK90prime-BASSr.fits"]
     tab = correct_saturated_limits(apply_filter_corrections(tab))
 
     assert np.allclose(tab["H_TOT_FLUX_CGS_UNCORR"], 1)
     assert np.allclose(tab["H_TOT_FLUX_CGS_ERR_UNCORR"], 0.1)
     assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS_UNCORR"], 1 / old)
+
+    assert np.allclose(tab["CONT_OVERSUB_CSGR"], [1.0768, 1.0768, 1.0656, 1.0734], atol=1e-3)
 
     total = tab["FILTER_CORRECTION"] * tab["NII_FILTER_CORRECTION"]
     for col in ["H_TOT_FLUX_CGS", "H_TOT_FLUX_CGS_ERR", "CSGR_H_TOT_FLUX_CGS"]:

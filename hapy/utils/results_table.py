@@ -1230,6 +1230,10 @@ def apply_filter_corrections(tab):
     neither correction, for both CS-ZP and CS-gr. So for every row,
     flux = flux_UNCORR * FILTER_CORRECTION * NII_FILTER_CORRECTION.
 
+    make_cs_gr.py also multiplies CS-gr by a constant for Halpha light in the
+    r-band filter. CONT_OVERSUB_CSGR records it. It is still included in the
+    CSGR _UNCORR fluxes, and CS-ZP fluxes do not have it.
+
     Sizes, morphology, sky noise and fluxes in image units are not changed.
     HAFLUX_FILTER_CORRECTED marks a corrected table, so that running this again
     does nothing.
@@ -1237,6 +1241,7 @@ def apply_filter_corrections(tab):
     if "HAFLUX_FILTER_CORRECTED" in tab.colnames:
         return tab
 
+    from hapy.hatools.filter_properties import get_continuum_oversubtraction
     from hapy.hatools.filter_transmission import FilterTrace, filter_shift
 
     applied = safe_float_array(tab, "FILTER_CORRECTION")
@@ -1263,6 +1268,11 @@ def apply_filter_corrections(tab):
     tab["FILTER_CORRECTION_CSGR"] = applied
     tab["NII_HA_RATIO"] = nii_ha
     tab["NII_FILTER_CORRECTION"] = nii_correction
+    if "RFILTER_FILENAME" in tab.colnames:
+        tab["CONT_OVERSUB_CSGR"] = [
+            get_continuum_oversubtraction(str(r).strip(), h)
+            for r, h in zip(tab["RFILTER_FILENAME"], names)
+        ]
 
     total = correction * nii_correction
     for prefix, already in [("", np.ones(len(tab))), ("CSGR_", applied)]:
