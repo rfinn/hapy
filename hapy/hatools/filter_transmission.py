@@ -55,9 +55,20 @@ filter_center_width = {
 #
 # INT prime focus (f/3.29): ING gives a mean shift of 0.13%, or 8.5 A at Halpha.
 # https://www.ing.iac.es/astronomy/filters/shift.html
-# HAPY fluxes compared with SDSS spectra give 8-11 A (2027-01-01).
+# HAPY fluxes compared with SDSS spectra give 8-11 A for WFC-Ha-197, and
+# INT/BOK pairs give 7-10 A for WFC-Ha-227 (2027-01-01).
+#
+# KPNO 4 nm filter (k1010): NOIRLab gives about 12 A at f/3.1 (KPNO 4-m, MOS)
+# and about 5 A at f/7.9 (WIYN 0.9-m, HDI).
+# https://noirlab.edu/science/images/kp1010
+# BOK (f/2.98) uses the same curve and nearly the same beam as MOS. HAPY fluxes
+# compared with SDSS spectra give 10-20 A for BOK.
 filter_shift = {
     'WFC-Ha-197.fits': 8.5,
+    'WFC-Ha-227.fits': 8.5,
+    '90prime-Ha+4nm.fits': 12.0,
+    'MOS-Ha+4nm.fits': 12.0,
+    'HDI-Ha+4nm.fits': 5.0,
 }
 
 

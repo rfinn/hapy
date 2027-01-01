@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from astropy.table import Table
@@ -11,6 +13,8 @@ from hapy.hatools.filter_transmission import smooth_for_beam
 from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
+    get_nii_filter_correction,
+    predict_nii_ha_ratio,
     get_core_alt_tags,
 )
 
@@ -126,18 +130,47 @@ def test_filter_corrections():
     tab = apply_filter_corrections(make_flux_table())
     new = np.array(tab["FILTER_CORRECTION"])
 
-    # only the INT Halpha filter has a shift, and it matters at 2000 km/s
-    assert np.allclose(new[2:], old[2:])
     assert new[0] == pytest.approx(1.10, abs=0.02)
     assert new[1] == pytest.approx(1.94, abs=0.05)
+    assert new[2] == pytest.approx(1.18, abs=0.03)  # was about 1.9 with no shift
+    assert new[3] == pytest.approx(1.01, abs=0.01)
     assert np.allclose(tab["FILTER_CORRECTION_CSGR"], old)
 
-    assert np.allclose(tab["H_TOT_FLUX_CGS"], new)
-    assert np.allclose(tab["H_TOT_FLUX_CGS_ERR"], 0.1 * new)
-    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS"], new / old)
-    assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(new))
+    total = new * np.array(tab["NII_FILTER_CORRECTION"])
+    assert np.allclose(tab["H_TOT_FLUX_CGS"], total)
+    assert np.allclose(tab["H_TOT_FLUX_CGS_ERR"], 0.1 * total)
+    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS"], total / old)
+    assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(total))
     assert np.allclose(tab["R24_FLUX_CGS"], 1)
     assert np.allclose(tab["H50_ARCSEC"], 1)
+
+
+def test_single_row_is_corrected():
+    tab = apply_filter_corrections(make_flux_table()[:1])
+    assert tab["FILTER_CORRECTION"][0] == pytest.approx(1.10, abs=0.02)
+
+
+def test_nii_ratio():
+    # 3500 km/s is 50 Mpc, so r = 13.494 is M_r = -20 and M_B = -19
+    ratio = predict_nii_ha_ratio([13.494, 5.0, np.nan], [3500.0, 3500.0, 3500.0])
+    assert ratio[0] == pytest.approx(10 ** (0.173 * 19 - 3.903), rel=0.01)
+    assert ratio[1] == 0.54
+    assert ratio[2] == pytest.approx(np.median(ratio[:2]))
+
+
+def test_nii_filter_correction():
+    wave = np.arange(6400.0, 6800.0)
+    trace = SimpleNamespace(wave=wave, trans=np.where(wave < 6570, 90.0, 0.0))
+
+    # both 6548 and Halpha pass, 6583 is lost
+    nii = 0.3
+    expected = (1 + nii) / (1 + nii * 0.327 / 1.327)
+    assert get_nii_filter_correction(trace, 0.0, nii) == pytest.approx(expected)
+    assert get_nii_filter_correction(trace, 0.0, 0.0) == pytest.approx(1)
+
+    # a flat filter needs no correction
+    trace.trans = np.full(len(wave), 50.0)
+    assert get_nii_filter_correction(trace, 0.005, nii) == pytest.approx(1)
 
 
 def test_beam_smoothing_shifts_and_softens_the_filter():

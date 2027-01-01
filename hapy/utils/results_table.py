@@ -1167,17 +1167,62 @@ def get_halpha_flux_columns(tab, prefix=""):
     ]
 
 
+def predict_nii_ha_ratio(r_mag, velocity):
+    """
+    Predict [NII]/Halpha, with both [NII] lines, from r-band luminosity.
+
+    Uses the integrated relation of Kennicutt et al. (2008, ApJS, 178, 247),
+    log([NII]/Halpha) = -0.173 M_B - 3.903, with an upper limit of 0.54.
+    Assumes M_B = M_r + 1 and a distance of VR / 70 Mpc. Galaxies without a
+    magnitude or velocity get the median of the others.
+    """
+    r_mag = np.asarray(r_mag, dtype=float)
+    velocity = np.asarray(velocity, dtype=float)
+    distance_pc = np.where(velocity > 0, velocity, np.nan) / 70.0 * 1e6
+    abs_mag_b = r_mag - 5 * np.log10(distance_pc / 10.0) + 1.0
+    ratio = np.minimum(10 ** (-0.173 * abs_mag_b - 3.903), 0.54)
+    good = np.isfinite(ratio)
+    fill = np.median(ratio[good]) if good.any() else 0.0
+    return np.where(good, ratio, fill)
+
+
+def get_nii_filter_correction(trace, redshift, nii_ha):
+    """
+    Extra factor that turns transmission-corrected Halpha into Halpha + [NII].
+
+    Multiplying a flux by FILTER_CORRECTION assumes that [NII] has the same
+    transmission as Halpha. This factor accounts for the real transmission of
+    the [NII] 6548 and 6583 lines. It is above 1 when the filter loses more [NII]
+    than Halpha.
+    """
+    ratio_6548 = 0.327  # [NII] 6548 / 6583
+
+    def transmission(rest_wave):
+        wave = rest_wave * (1 + np.asarray(redshift, dtype=float))
+        return np.interp(wave, trace.wave, trace.trans, left=0, right=0)
+
+    t_ha = transmission(6562.8)
+    t_nii = (transmission(6583.5) + ratio_6548 * transmission(6548.05)) / (1 + ratio_6548)
+    return (1 + nii_ha) * t_ha / (t_ha + nii_ha * t_nii)
+
+
 def apply_filter_corrections(tab):
     """
     Correct Halpha fluxes for the filter transmission at each galaxy's velocity.
 
-    FILTER_CORRECTION is updated for filters with an entry in filter_shift
-    (hapy.hatools.filter_transmission). FILTER_CORRECTION_CSGR keeps the value
+    FILTER_CORRECTION is the correction for Halpha alone. It is updated for
+    filters with an entry in filter_shift (hapy.hatools.filter_transmission),
+    and the science-ready flags use it. FILTER_CORRECTION_CSGR keeps the value
     that make_cs_gr.py already applied to the CS-gr image.
 
+    NII_FILTER_CORRECTION accounts for [NII] light that the filter loses, so that
+    corrected fluxes from every telescope are total Halpha + [NII]. It uses
+    NII_HA_RATIO, which is predicted from r-band luminosity, not measured.
+
     CS-ZP images have no filter correction, so H*_FLUX_CGS is multiplied by
-    FILTER_CORRECTION. CSGR_H*_FLUX_CGS is multiplied by
-    FILTER_CORRECTION / FILTER_CORRECTION_CSGR. Magnitudes match the fluxes.
+    FILTER_CORRECTION * NII_FILTER_CORRECTION. CSGR_H*_FLUX_CGS is multiplied by
+    the same factor divided by FILTER_CORRECTION_CSGR. Magnitudes match the
+    fluxes.
 
     Sizes, morphology, sky noise and fluxes in image units are not changed.
     HAFLUX_FILTER_CORRECTED marks a corrected table, so that running this again
@@ -1190,8 +1235,10 @@ def apply_filter_corrections(tab):
 
     applied = safe_float_array(tab, "FILTER_CORRECTION")
     correction = applied.copy()
+    nii_correction = np.ones(len(tab))
     names = np.array([str(x).strip() for x in tab["HFILTER_FILENAME"]])
     velocity = safe_float_array(tab, "VR")
+    nii_ha = predict_nii_ha_ratio(safe_float_array(tab, "R24_MAG"), velocity)
 
     for name in filter_shift:
         rows = np.where((names == name) & np.isfinite(applied))[0]
@@ -1202,12 +1249,17 @@ def apply_filter_corrections(tab):
             instrument=str(tab["TELESCOPE"][rows[0]]).strip(),
         )
         redshift = velocity[rows] / 3.0e5  # same c as the cutout stage
-        correction[rows] = trace.get_trans_correction(redshift)
+        # get_trans_correction needs more than one value
+        correction[rows] = trace.get_trans_correction(np.append(redshift, redshift[0]))[:-1]
+        nii_correction[rows] = get_nii_filter_correction(trace, redshift, nii_ha[rows])
 
     tab["FILTER_CORRECTION"] = correction
     tab["FILTER_CORRECTION_CSGR"] = applied
+    tab["NII_HA_RATIO"] = nii_ha
+    tab["NII_FILTER_CORRECTION"] = nii_correction
 
-    for prefix, factor in [("", correction), ("CSGR_", correction / applied)]:
+    total = correction * nii_correction
+    for prefix, factor in [("", total), ("CSGR_", total / applied)]:
         for col in get_halpha_flux_columns(tab, prefix):
             tab[col] = tab[col] * factor
         col = f"{prefix}H_PETRO_MAG"
