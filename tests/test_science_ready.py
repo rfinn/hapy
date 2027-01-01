@@ -13,6 +13,7 @@ from hapy.hatools.filter_transmission import smooth_for_beam
 from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
+    correct_saturated_limits,
     get_nii_filter_correction,
     predict_nii_ha_ratio,
     get_core_alt_tags,
@@ -143,6 +144,24 @@ def test_filter_corrections():
     assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(total))
     assert np.allclose(tab["R24_FLUX_CGS"], 1)
     assert np.allclose(tab["H50_ARCSEC"], 1)
+
+
+def test_uncorrected_fluxes_are_kept():
+    tab = make_flux_table()
+    old = np.array(tab["FILTER_CORRECTION"])
+    tab["H_TOT_FLUX_CGS_UPLIM"] = [2.0, 0.5, 2.0, 2.0]  # the second is no limit
+    tab["NSATPIX_CORE_R"] = [100] * 4
+    tab = correct_saturated_limits(apply_filter_corrections(tab))
+
+    assert np.allclose(tab["H_TOT_FLUX_CGS_UNCORR"], 1)
+    assert np.allclose(tab["H_TOT_FLUX_CGS_ERR_UNCORR"], 0.1)
+    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS_UNCORR"], 1 / old)
+
+    total = tab["FILTER_CORRECTION"] * tab["NII_FILTER_CORRECTION"]
+    for col in ["H_TOT_FLUX_CGS", "H_TOT_FLUX_CGS_ERR", "CSGR_H_TOT_FLUX_CGS"]:
+        assert np.allclose(tab[col], tab[f"{col}_UNCORR"] * total)
+    for col in ["H_TOT_FLUX_CGS_UPLIM", "H_TOT_FLUX_CGS_UPLIM_UNCORR"]:
+        assert list(np.isnan(tab[col])) == [False, True, False, False]
 
 
 def test_single_row_is_corrected():

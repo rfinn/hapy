@@ -1155,6 +1155,8 @@ def correct_saturated_limits(tab):
             values = safe_float_array(tab, limit).copy()
             values[~has_core | (values < safe_float_array(tab, col))] = np.nan
             tab[limit] = values
+            if f"{limit}_UNCORR" in tab.colnames:
+                tab[f"{limit}_UNCORR"][np.isnan(values)] = np.nan
 
     return tab
 
@@ -1224,6 +1226,10 @@ def apply_filter_corrections(tab):
     the same factor divided by FILTER_CORRECTION_CSGR. Magnitudes match the
     fluxes.
 
+    Each corrected flux, error and upper limit also has an _UNCORR column with
+    neither correction, for both CS-ZP and CS-gr. So for every row,
+    flux = flux_UNCORR * FILTER_CORRECTION * NII_FILTER_CORRECTION.
+
     Sizes, morphology, sky noise and fluxes in image units are not changed.
     HAFLUX_FILTER_CORRECTED marks a corrected table, so that running this again
     does nothing.
@@ -1259,8 +1265,10 @@ def apply_filter_corrections(tab):
     tab["NII_FILTER_CORRECTION"] = nii_correction
 
     total = correction * nii_correction
-    for prefix, factor in [("", total), ("CSGR_", total / applied)]:
+    for prefix, already in [("", np.ones(len(tab))), ("CSGR_", applied)]:
+        factor = total / already
         for col in get_halpha_flux_columns(tab, prefix):
+            tab[f"{col}_UNCORR"] = tab[col] / already
             tab[col] = tab[col] * factor
         col = f"{prefix}H_PETRO_MAG"
         if col in tab.colnames:
