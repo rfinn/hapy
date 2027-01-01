@@ -94,7 +94,8 @@ def _filter_stem(filtername):
 # 6600-6625 A. The fits therefore describe the stellar continuum only, and
 # CS-gr fluxes are not corrected for stellar Halpha absorption.
 #
-# The WFC-Ha197 curve is shifted 7 A blueward, as in filter_transmission.py.
+# The WFC-Ha197 curve is shifted 7 A blueward. Using the 8.5 A beam shift and
+# smoothing in filter_transmission.py instead changes the fit by about 0.001 mag.
 #
 # These replace the fits from filter_transformations/notebooks/filtertrans-dev.ipynb.
 # That notebook prints coefficients with the constant first (astropy

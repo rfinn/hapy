@@ -48,12 +48,39 @@ filter_center_width = {
     
 
 
-# Wavelength shift (Angstrom) between the lab filter curve and the filter on the
-# telescope; negative is blueward. The INT Halpha value comes from comparing
-# HAPY fluxes with SDSS spectra (2026-12-31; plausible range -4.5 to -9).
+# Mean blueward shift (Angstrom) of a filter curve in the telescope's converging
+# beam. Light reaches the filter at a range of angles, so the curve is also
+# smoothed: for a uniformly lit mirror, the shifts are spread evenly between 0
+# and twice the mean (see smooth_for_beam).
+#
+# INT prime focus (f/3.29): ING gives a mean shift of 0.13%, or 8.5 A at Halpha.
+# https://www.ing.iac.es/astronomy/filters/shift.html
+# HAPY fluxes compared with SDSS spectra give 8-11 A (2027-01-01).
 filter_shift = {
-    'WFC-Ha-197.fits': -7.0,
+    'WFC-Ha-197.fits': 8.5,
 }
+
+
+def smooth_for_beam(wave, trans, mean_shift):
+    """
+    Shift and smooth a filter curve for a converging beam.
+
+    Parameters
+    ----------
+    wave, trans : array
+        Filter curve measured in parallel light; wavelength in Angstrom,
+        increasing.
+    mean_shift : float
+        Mean blueward shift in Angstrom.
+
+    Returns
+    -------
+    array
+        Transmission at the same wavelengths as the input.
+    """
+    wave = np.asarray(wave, dtype=float)
+    shifts = np.linspace(0, 2 * mean_shift, 35)
+    return np.mean([np.interp(wave + shift, wave, trans) for shift in shifts], axis=0)
 
 
 instrument_to_prefix = {'INT':'WFC','BOK':'90prime','HDI':'HDI','MOS':'MOS'}
@@ -186,7 +213,8 @@ class FilterTrace():
             self.wave = ftab['wavelength']
             self.trans = ftab['transmission']
             name = os.path.basename(self.halpha_filtername)
-            self.wave = self.wave + filter_shift.get(name, 0.)
+            if name in filter_shift:
+                self.trans = smooth_for_beam(self.wave, self.trans, filter_shift[name])
         
             
     def read_filter_old(self):

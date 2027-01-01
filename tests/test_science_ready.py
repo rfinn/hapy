@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from astropy.table import Table
 
+from hapy.hatools.filter_transmission import smooth_for_beam
 from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
@@ -127,8 +128,8 @@ def test_filter_corrections():
 
     # only the INT Halpha filter has a shift, and it matters at 2000 km/s
     assert np.allclose(new[2:], old[2:])
-    assert new[0] == pytest.approx(1.05, abs=0.03)
-    assert new[1] == pytest.approx(1.63, abs=0.05)
+    assert new[0] == pytest.approx(1.10, abs=0.02)
+    assert new[1] == pytest.approx(1.94, abs=0.05)
     assert np.allclose(tab["FILTER_CORRECTION_CSGR"], old)
 
     assert np.allclose(tab["H_TOT_FLUX_CGS"], new)
@@ -137,6 +138,18 @@ def test_filter_corrections():
     assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(new))
     assert np.allclose(tab["R24_FLUX_CGS"], 1)
     assert np.allclose(tab["H50_ARCSEC"], 1)
+
+
+def test_beam_smoothing_shifts_and_softens_the_filter():
+    wave = np.arange(6400.0, 6750.0)
+    trans = np.where((wave > 6530) & (wave < 6620), 90.0, 0.0)
+    smooth = smooth_for_beam(wave, trans, 8.5)
+
+    center = np.sum(wave * trans) / trans.sum()
+    smooth_center = np.sum(wave * smooth) / smooth.sum()
+    assert smooth_center - center == pytest.approx(-8.5, abs=0.1)
+    assert smooth.sum() == pytest.approx(trans.sum(), rel=0.01)
+    assert np.sum((smooth > 1) & (smooth < 89)) == pytest.approx(34, abs=3)
 
 
 def test_filter_corrections_are_applied_once():
