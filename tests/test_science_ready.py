@@ -14,6 +14,7 @@ from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
     correct_saturated_limits,
+    get_distances,
     get_nii_filter_correction,
     predict_nii_ha_ratio,
     get_core_alt_tags,
@@ -173,11 +174,37 @@ def test_single_row_is_corrected():
 
 
 def test_nii_ratio():
-    # 3500 km/s is 50 Mpc, so r = 13.494 is M_r = -20 and M_B = -19
-    ratio = predict_nii_ha_ratio([13.494, 5.0, np.nan], [3500.0, 3500.0, 3500.0])
+    # at 50 Mpc, r = 13.494 is M_r = -20 and M_B = -19
+    ratio = predict_nii_ha_ratio([13.494, 5.0, np.nan], [50.0, 50.0, 50.0])
     assert ratio[0] == pytest.approx(10 ** (0.173 * 19 - 3.903), rel=0.01)
     assert ratio[1] == 0.54
     assert ratio[2] == pytest.approx(np.median(ratio[:2]))
+
+
+def test_distances(tmp_path):
+    environment = tmp_path / "environment.fits"
+    Table({
+        "VFID": ["VFID0003", "VFID0001", "VFID0002", "VFID0004"],
+        "cluster_member": [False, True, False, False],
+        "Vcosmic": [1480.0, 300.0, 2220.0, -50.0],
+        "Vmedian": [1480.0, 300.0, 0.0, 0.0],
+    }).write(environment)
+    tab = Table({
+        "VFID": ["VFID0001", "VFID0002", "VFID0003", "VFID0004", "VFID0009"],
+        "VR": [-200.0, 2100.0, 1400.0, 700.0, 1400.0],
+    })
+
+    distance, source = get_distances(tab, environment)
+    assert np.allclose(distance, [16.5, 30.0, 20.0, 10.0, 20.0])
+    assert list(source) == [
+        "virgo_cluster", "flow_model", "measured", "velocity", "velocity"
+    ]
+
+    # without the table, every galaxy uses its velocity
+    distance, source = get_distances(tab, tmp_path / "missing.fits")
+    assert np.isnan(distance[0])
+    assert np.allclose(distance[1:], [30.0, 20.0, 10.0, 20.0])
+    assert set(source) == {"velocity"}
 
 
 def test_nii_filter_correction():

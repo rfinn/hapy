@@ -51,6 +51,16 @@ SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
 MIN_SATURATED_CORE_PIXELS = 5
 
 
+# Virgo environment table, one row per VFID
+ENVIRONMENT_FILE = Path("~/research/Virgo/tables-north/v2/vf_v2_environment.fits")
+
+# distance for Virgo cluster members (Mei et al. 2007, ApJ, 655, 144)
+VIRGO_CLUSTER_DISTANCE_MPC = 16.5
+
+# Vcosmic in the environment table is distance * 74 km/s/Mpc
+VCOSMIC_H0 = 74.0
+
+
 # ----------------------------------------------------------------------
 # basic helpers
 # ----------------------------------------------------------------------
@@ -1169,18 +1179,58 @@ def get_halpha_flux_columns(tab, prefix=""):
     ]
 
 
-def predict_nii_ha_ratio(r_mag, velocity):
+def get_distances(tab, environment_file=ENVIRONMENT_FILE):
+    """
+    Return each galaxy's distance in Mpc, and where it comes from.
+
+    virgo_cluster : cluster_member in the environment table. Members get the
+                    cluster distance, because their velocities do not give one.
+    measured      : Vcosmic / 74, from a redshift-independent distance
+                    (Vmedian > 0, Steer et al. 2017)
+    flow_model    : Vcosmic / 74, from the Mould et al. (2000) flow model. It
+                    is unreliable near Virgo, where one velocity can match more
+                    than one distance.
+    velocity      : VR / 70, for galaxies that are not in the table
+    """
+    velocity = safe_float_array(tab, "VR")
+    distance = np.where(velocity > 0, velocity, np.nan) / 70.0
+    source = np.full(len(tab), "velocity", dtype="U13")
+
+    environment_file = Path(environment_file).expanduser()
+    if "VFID" not in tab.colnames:
+        return distance, source
+    if not environment_file.exists():
+        print(f"WARNING: {environment_file} not found; using VR / 70 for distances")
+        return distance, source
+
+    env = Table.read(environment_file)
+    env_row = {vfid: i for i, vfid in enumerate(safe_str_array(env, "VFID"))}
+    rows = np.array([env_row.get(v, -1) for v in safe_str_array(tab, "VFID")])
+    found = rows >= 0
+
+    member = found & np.array(env["cluster_member"], dtype=bool)[rows]
+    vcosmic = safe_float_array(env, "Vcosmic")[rows]
+    measured = safe_float_array(env, "Vmedian")[rows] > 0
+    use_vcosmic = found & ~member & (vcosmic > 0)
+
+    distance[use_vcosmic] = vcosmic[use_vcosmic] / VCOSMIC_H0
+    source[use_vcosmic] = np.where(measured, "measured", "flow_model")[use_vcosmic]
+    distance[member] = VIRGO_CLUSTER_DISTANCE_MPC
+    source[member] = "virgo_cluster"
+    return distance, source
+
+
+def predict_nii_ha_ratio(r_mag, distance_mpc):
     """
     Predict [NII]/Halpha, with both [NII] lines, from r-band luminosity.
 
     Uses the integrated relation of Kennicutt et al. (2008, ApJS, 178, 247),
     log([NII]/Halpha) = -0.173 M_B - 3.903, with an upper limit of 0.54.
-    Assumes M_B = M_r + 1 and a distance of VR / 70 Mpc. Galaxies without a
-    magnitude or velocity get the median of the others.
+    Assumes M_B = M_r + 1. Galaxies without a magnitude or distance get the
+    median of the others.
     """
     r_mag = np.asarray(r_mag, dtype=float)
-    velocity = np.asarray(velocity, dtype=float)
-    distance_pc = np.where(velocity > 0, velocity, np.nan) / 70.0 * 1e6
+    distance_pc = np.asarray(distance_mpc, dtype=float) * 1e6
     abs_mag_b = r_mag - 5 * np.log10(distance_pc / 10.0) + 1.0
     ratio = np.minimum(10 ** (-0.173 * abs_mag_b - 3.903), 0.54)
     good = np.isfinite(ratio)
@@ -1208,7 +1258,7 @@ def get_nii_filter_correction(trace, redshift, nii_ha):
     return (1 + nii_ha) * t_ha / (t_ha + nii_ha * t_nii)
 
 
-def apply_filter_corrections(tab):
+def apply_filter_corrections(tab, environment_file=ENVIRONMENT_FILE):
     """
     Correct Halpha fluxes for the filter transmission at each galaxy's velocity.
 
@@ -1220,6 +1270,8 @@ def apply_filter_corrections(tab):
     NII_FILTER_CORRECTION accounts for [NII] light that the filter loses, so that
     corrected fluxes from every telescope are total Halpha + [NII]. It uses
     NII_HA_RATIO, which is predicted from r-band luminosity, not measured.
+    DISTANCE_MPC and DISTANCE_SOURCE hold the distance behind that luminosity
+    (see get_distances).
 
     CS-ZP images have no filter correction, so H*_FLUX_CGS is multiplied by
     FILTER_CORRECTION * NII_FILTER_CORRECTION. CSGR_H*_FLUX_CGS is multiplied by
@@ -1249,7 +1301,8 @@ def apply_filter_corrections(tab):
     nii_correction = np.ones(len(tab))
     names = np.array([str(x).strip() for x in tab["HFILTER_FILENAME"]])
     velocity = safe_float_array(tab, "VR")
-    nii_ha = predict_nii_ha_ratio(safe_float_array(tab, "R24_MAG"), velocity)
+    distance, distance_source = get_distances(tab, environment_file)
+    nii_ha = predict_nii_ha_ratio(safe_float_array(tab, "R24_MAG"), distance)
 
     for name in filter_shift:
         rows = np.where((names == name) & np.isfinite(applied))[0]
@@ -1266,6 +1319,8 @@ def apply_filter_corrections(tab):
 
     tab["FILTER_CORRECTION"] = correction
     tab["FILTER_CORRECTION_CSGR"] = applied
+    tab["DISTANCE_MPC"] = distance
+    tab["DISTANCE_SOURCE"] = distance_source
     tab["NII_HA_RATIO"] = nii_ha
     tab["NII_FILTER_CORRECTION"] = nii_correction
     if "RFILTER_FILENAME" in tab.colnames:

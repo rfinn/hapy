@@ -37,6 +37,7 @@ from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
 from hapy.utils.results_table import (
     add_science_ready_columns,
+    ENVIRONMENT_FILE,
     apply_filter_corrections,
 )
 
@@ -1175,6 +1176,11 @@ def main():
     p_table.add_argument("--outdir", default="cs_image_inspection")
     p_table.add_argument("--min-dups", type=int, default=1)
     p_table.add_argument("--testing", action="store_true")
+    p_table.add_argument(
+        "--environment",
+        default=str(ENVIRONMENT_FILE),
+        help="Virgo environment table, used for galaxy distances.",
+    )
     # p_table.add_argument(
     #     "--scheme",
     #     choices=["virgo", "agc"],
@@ -1231,7 +1237,7 @@ def main():
             raise ValueError("Expected a TAG column in merged_results table.")
 
         # correct the Halpha fluxes before scoring the duplicates
-        tab = apply_filter_corrections(tab)
+        tab = apply_filter_corrections(tab, args.environment)
 
         norms = {
             "R_FWHM_PSF": finite_median(tab, "R_FWHM_PSF"),
