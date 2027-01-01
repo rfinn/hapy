@@ -1230,7 +1230,7 @@ def make_cs_gr_image(
     maskfile=None,
     contscale=1.0,
     overwrite=False,
-    auto_contscale=True,
+    auto_contscale=False,
     auto_contscale_method="ratio",
     auto_contscale_percentile=30.0,
     auto_contscale_min=100,

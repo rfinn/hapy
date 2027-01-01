@@ -79,12 +79,13 @@ def test_faint_disk_has_no_false_halpha(tmp_path):
         "hafilter_center_A": 6568.0, "hafilter_width_A": 95.0, "filter_ratio": 1.0,
     }))
 
-    assert make_cs_gr_image(cutdir, overwrite=True, auto_contscale=False)
+    assert make_cs_gr_image(cutdir, overwrite=True)
 
     csgr, header = fits.getdata(cutdir / f"{tag}-CS-gr.fits", header=True)
     saved_gr = fits.getdata(cutdir / "legacy" / "VFID0000-gr-smooth.fits")
     faint = (radius > 80) & (radius < 100)
 
+    assert header["CONTSCL"] == 1.0  # automatic scaling is off by default
     assert header["GRMED"] == pytest.approx(gr, abs=0.02)
     assert np.isnan(saved_gr[faint]).mean() > 0.9
     assert abs(csgr[faint].mean() / continuum[faint].mean()) < 0.02

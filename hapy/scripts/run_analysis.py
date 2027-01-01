@@ -2866,9 +2866,7 @@ def main():
             cutdir=cutdir,
             maskfile=mask_fits,
             overwrite=True,
-            auto_contscale=True,
-            auto_contscale_method="ratio",
-            auto_contscale_percentile=30.0,
+            auto_contscale=False,
         )
 
         # look for CS-gr image and log it if found
