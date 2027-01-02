@@ -53,6 +53,16 @@ Typical inputs:
 
 ---
 
+## Aperture spacing
+
+The first aperture is at half the R-band seeing FWHM. Each step is then half the FWHM or 10% of the current radius, whichever is larger, and the apertures continue to the edge of the cutout. A typical galaxy has about 40 apertures and the largest about 60.
+
+Before January 2027 the spacing formula used the FWHM in arcsec as if it were in pixels and stopped after 80 apertures. The apertures were 2 to 3 times closer together than intended, and the profiles of some large galaxies ended before the 24 mag arcsec$^{-2}$ isophote.
+
+Setting `aperture_spacing_mode = "fixed_arcsec"` and `aperture_spacing_arcsec` gives evenly spaced apertures instead.
+
+---
+
 ## Outputs
 
 Common products (names may vary with `write_prefix`):

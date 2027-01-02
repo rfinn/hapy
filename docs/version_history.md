@@ -292,3 +292,15 @@ Larger galaxies retain the historical cutout_scale × diameter sizing.
 - Use HAPY masks during CS-gr continuum scaling while preserving continuous output images.
 - Add graceful handling for missing Legacy g/r reprojections.
 - Improve robustness of CS-gr continuum-scale estimation.
+
+
+## Aperture spacing and isophotal radii (2027-01-02)
+
+### Changed
+- Apertures step by half the seeing FWHM, then by 10% of the radius, out to the cutout edge. The old spacing used the FWHM in arcsec as pixels and stopped at 80 apertures, so some large galaxies had no `R24_ARCSEC`.
+- Surface brightness is assigned to the middle of each ring instead of its outer edge, and isophotal radii are interpolated. On 51 test images `R24_ARCSEC` drops by about 3%, `R24_FLUX_CGS` by about 1% and `R_C30` by 2 to 3%.
+- `R24_MAG` and the other isophotal magnitudes are interpolated at the isophotal radius.
+
+### Notes
+- All galaxies need to be rerun. Do not mix results from before and after this change.
+- `H_MAXDET_ARCSEC` depends on the aperture spacing and is not a stable size measurement.

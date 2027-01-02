@@ -37,6 +37,10 @@ Notes
 -----
 - Missing/unmeasurable quantities are returned as np.nan.
 - Errors are first-order estimates only.
+- Fluxes are cumulative, so they belong to sma_arcsec, the edge of each
+  aperture. Surface brightness is the average of the ring between an aperture
+  and the one inside it, so it belongs to the middle of that ring
+  (see ring_radius). Using sma_arcsec for both makes isophotal radii too large.
 - This module does not read or write files; it operates on in-memory tables.
 """
 
@@ -82,25 +86,27 @@ def safe_mag_from_flux(flux: float, magzp: float) -> float:
     return magzp - 2.5 * np.log10(flux)
 
 
-def _combine_two_mags(m1: float, m2: float) -> float:
+def ring_radius(sma) -> np.ndarray:
     """
-    Combine two cumulative magnitudes by averaging in flux space.
+    Radius that each ring's average surface brightness belongs to.
 
-    Preserves the spirit of the legacy fit_profile.py behavior.
+    Row i of a photometry table holds the average of the ring between
+    apertures i-1 and i (the first row is the whole first aperture), so the
+    matching radius is the middle of that ring.
     """
-    if not np.isfinite(m1) and not np.isfinite(m2):
-        return np.nan
-    if np.isfinite(m1) and not np.isfinite(m2):
-        return m1
-    if np.isfinite(m2) and not np.isfinite(m1):
-        return m2
+    sma = _as_float_array(sma)
+    inner = np.concatenate([[0.0], sma[:-1]])
+    return 0.5 * (inner + sma)
 
-    f1 = 10.0 ** (-0.4 * m1)
-    f2 = 10.0 ** (-0.4 * m2)
-    f = 0.5 * (f1 + f2)
-    if f <= 0:
+
+def _interp_mag(x_target: float, x, mag) -> float:
+    """
+    Interpolate a cumulative magnitude, in flux space.
+    """
+    flux = _interp_monotonic(x_target, x, 10.0 ** (-0.4 * _as_float_array(mag)))
+    if not np.isfinite(flux) or flux <= 0:
         return np.nan
-    return -2.5 * np.log10(f)
+    return float(-2.5 * np.log10(flux))
 
 
 def _interp_monotonic(x_target: float, x, y) -> float:
@@ -191,7 +197,8 @@ def _crossing_radius(radius, profile, threshold, decreasing=True, mode="first") 
     Returns
     -------
     value, err : float, float
-        Radius estimate and simple half-bracket uncertainty.
+        Radius interpolated between the two points that bracket the
+        threshold, and half the distance between those points.
     """
     
     radius = _as_float_array(radius)
@@ -231,7 +238,7 @@ def _crossing_radius(radius, profile, threshold, decreasing=True, mode="first") 
         return np.nan, np.nan
 
     i = cross[0] if mode == "first" else cross[-1]
-    val = 0.5 * (r[i] + r[i + 1])
+    val = r[i] + sign[i] / (sign[i] - sign[i + 1]) * (r[i + 1] - r[i])
     err = 0.5 * abs(r[i + 1] - r[i])
     return float(val), float(err)
 
@@ -587,6 +594,7 @@ def summarize_r_profile(tab: Table, magzp: float | None = None) -> dict[str, Any
 
     sma_arcsec = _as_float_array(tab["sma_arcsec"])
     sma_pix = _as_float_array(tab["sma_pix"])
+    ring_arcsec = ring_radius(sma_arcsec)
     flux_cum = _as_float_array(tab["flux_cum"])
     flux_cum_err = _as_float_array(tab["flux_cum_err"])
     flux_cgs = _as_float_array(tab["flux_cgs"])
@@ -622,7 +630,7 @@ def summarize_r_profile(tab: Table, magzp: float | None = None) -> dict[str, Any
         (24.16, "R24_VEGA"),
         (25.16, "R25_VEGA"),
     ]:
-        rval, rerr = _crossing_radius(sma_arcsec, sb_mag, iso, decreasing=False, mode="first")
+        rval, rerr = _crossing_radius(ring_arcsec, sb_mag, iso, decreasing=False, mode="first")
         results[f"{label}_ARCSEC"] = float(rval) if np.isfinite(rval) else np.nan
         results[f"{label}_ARCSEC_ERR"] = float(rerr) if np.isfinite(rerr) else np.nan
 
@@ -631,7 +639,7 @@ def summarize_r_profile(tab: Table, magzp: float | None = None) -> dict[str, Any
             results[f"{label}_MAG"] = np.nan
             results[f"{label}_MAG_ERR"] = np.nan
         else:
-            results[f"{label}_MAG"] = _combine_two_mags(mag_cum[a], mag_cum[b])
+            results[f"{label}_MAG"] = _interp_mag(rval, sma_arcsec, mag_cum)
             errs = [mag_cum_err[a], mag_cum_err[b]]
             errs = [e for e in errs if np.isfinite(e)]
             results[f"{label}_MAG_ERR"] = float(np.nanmax(errs)) if errs else np.nan
@@ -671,8 +679,8 @@ def summarize_r_profile(tab: Table, magzp: float | None = None) -> dict[str, Any
     for key, val in petro.items():
         results[f"R_{key}"] = val
 
-    expfit = fit_exponential_profile(sma_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=2.0)
-    logfit = fit_log_linear_profile(sma_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=2.0)
+    expfit = fit_exponential_profile(ring_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=2.0)
+    logfit = fit_log_linear_profile(ring_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=2.0)
     for key, val in expfit.items():
         results[f"R_{key}"] = val
     for key, val in logfit.items():
@@ -717,6 +725,7 @@ def summarize_ha_profile(
 
     sma_arcsec = _as_float_array(tab["sma_arcsec"])
     sma_pix = _as_float_array(tab["sma_pix"])
+    ring_arcsec = ring_radius(sma_arcsec)
     flux_cum = _as_float_array(tab["flux_cum"])
     flux_cum_err = _as_float_array(tab["flux_cum_err"])
     flux_cgs = _as_float_array(tab["flux_cgs"])
@@ -819,7 +828,7 @@ def summarize_ha_profile(
     }
 
     for prefix, level in iso_map.items():
-        rval, rerr = _crossing_radius(sma_arcsec, sb_cgs, level, decreasing=True, mode="last")
+        rval, rerr = _crossing_radius(ring_arcsec, sb_cgs, level, decreasing=True, mode="last")
         results[f"{prefix}_ARCSEC"] = float(rval) if np.isfinite(rval) else np.nan
         results[f"{prefix}_ARCSEC_ERR"] = float(rerr) if np.isfinite(rerr) else np.nan
 
@@ -888,8 +897,8 @@ def summarize_ha_profile(
 
     # Fits only for simple single-run profiles
     if len(runs) == 1:
-        expfit = fit_exponential_profile(sma_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=min_snr)
-        logfit = fit_log_linear_profile(sma_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=min_snr)
+        expfit = fit_exponential_profile(ring_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=min_snr)
+        logfit = fit_log_linear_profile(ring_arcsec, sb_cgs, sb_snr=sb_snr, min_snr=min_snr)
         for key, val in expfit.items():
             results[f"H_{key}"] = val
         for key, val in logfit.items():

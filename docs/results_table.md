@@ -621,11 +621,14 @@ The Hα statmorph columns mirror the r-band set.
 
 ## Isophotal quantities
 
+Surface brightness is measured in the ring between neighboring apertures and is assigned to the middle of that ring. Isophotal radii are interpolated between rings, and the enclosed magnitudes and fluxes are interpolated at that radius. Before January 2027 the brightness was assigned to the outer edge of the ring and the radius was the midpoint between two apertures, which made `R24_ARCSEC` about 3% too large. The same change applies to the Hα isophotal radii and to the exponential and log-linear fits.
+
 ### `R24_ARCSEC`
 - **Meaning:** radius of the 24 mag arcsec\(^{-2}\) isophote in the adopted magnitude system
 
 ### `R24_ARCSEC_ERR`
-- **Meaning:** uncertainty on `R24_ARCSEC`
+- **Meaning:** half the distance between the two rings that bracket `R24_ARCSEC`
+- **Notes:** it reflects the aperture spacing, so it is an upper limit on the interpolation error. It does not include the sky or zero-point error.
 
 ### `R24_MAG`
 - **Meaning:** integrated magnitude within `R24_ARCSEC`

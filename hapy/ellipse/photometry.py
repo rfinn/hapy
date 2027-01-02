@@ -58,6 +58,7 @@ from hapy.io.schemas import PHOT_TABLE_SCHEMA
 
 
 from hapy.ellipse.clumps import analyze_halpha_clumps, ClumpDetectionConfig
+from hapy.ellipse.profile_summary import ring_radius
 
 
 # This overwrites the photutils task
@@ -480,6 +481,25 @@ def compute_annulus_snr(flux, prev_flux, area_unmasked, prev_area_unmasked, sky_
     snr_image_units = ave_sb_adu / sky_noise if np.isfinite(sky_noise) and sky_noise > 0 else -np.inf
 
     return dF, dA, snr_total, snr_per_pixel, snr_image_units
+def seeing_log_apertures(fwhm_pix, rmax, growth=0.1):
+    """
+    Semi-major axes of the photometry apertures, in pixels.
+
+    The first aperture is at half the seeing FWHM. Each step is half the FWHM
+    or ``growth`` times the current radius, whichever is larger, so rings are
+    never much narrower than the seeing and a large galaxy needs only a few
+    more apertures than a small one. There is no limit on the number: the
+    apertures always continue to ``rmax``.
+    """
+    step_min = 0.5 * fwhm_pix
+    apertures = []
+    a = step_min
+    while a < rmax:
+        apertures.append(a)
+        a += max(step_min, growth * a)
+    return np.array(apertures, dtype=float)
+
+
 def _get_fwhm_arcsec(header, pixel_scale=np.nan):
     """
     Return PSF FWHM in arcsec from FITS header.
@@ -2815,8 +2835,9 @@ class EllipsePhotometry():
 
         Supports two modes:
 
-        1. Default HAPY/Becky spacing:
-           centrally oversampled, increasing aperture spacing with radius.
+        1. Default HAPY spacing (see ``seeing_log_apertures``):
+           half the seeing FWHM near the center, then 10% of the radius,
+           continuing to the image edge.
 
         2. Fixed arcsec spacing:
            apertures every fixed radial step, e.g. 10 arcsec.
@@ -2840,8 +2861,8 @@ class EllipsePhotometry():
             self.ycenter_fit / st,
         ])
 
-        # FWHM must be in pixels for the default aperture spacing.
-        fwhm_pix = float(self.fwhm)
+        # self.fwhm is in arcsec; the aperture spacing needs pixels.
+        fwhm_pix = float(self.fwhm) / float(getattr(self, "pixel_scale", np.nan))
 
         if not np.isfinite(fwhm_pix) or fwhm_pix <= 0:
             pixscale = getattr(self, "pixel_scale", np.nan)
@@ -2890,10 +2911,7 @@ class EllipsePhotometry():
             )
 
         else:
-            # Becky/HAPY default aperture spacing.
-            index = np.arange(80)
-            apertures = (index + 1) * 0.5 * fwhm_pix * (1 + (index + 1) * 0.1)
-            apertures_a = apertures[apertures < rmax]
+            apertures_a = seeing_log_apertures(fwhm_pix, rmax)
 
         # --------------------------------------------------
         # Fallback if grid is empty
@@ -2931,9 +2949,7 @@ class EllipsePhotometry():
                     dtype=float,
                 )
             else:
-                index = np.arange(80)
-                apertures = (index + 1) * 0.5 * fwhm_pix * (1 + (index + 1) * 0.1)
-                apertures_a = apertures[apertures < rmax_fallback]
+                apertures_a = seeing_log_apertures(fwhm_pix, rmax_fallback)
 
         if len(apertures_a) == 0:
             print("WARNING: fallback aperture grid is still empty; forcing one aperture")
@@ -4265,13 +4281,13 @@ class EllipsePhotometry():
         # plot surface brightness vs radius
         plt.subplot(2,2,3)
         #plt.plot(self.apertures_a,self.flux1,'bo')
-        plt.errorbar(self.apertures_a,self.sb1,self.sb1_err,fmt='b.')
+        plt.errorbar(ring_radius(self.apertures_a),self.sb1,self.sb1_err,fmt='b.')
         plt.xlabel('semi-major axis (pixels)')
         plt.ylabel('Surface Brightess')
         plt.gca().set_yscale('log')
         if self.image2_flag:
             plt.subplot(2,2,4)
-            plt.errorbar(self.apertures_a,self.sb2,self.sb2_err,fmt='b.')
+            plt.errorbar(ring_radius(self.apertures_a),self.sb2,self.sb2_err,fmt='b.')
             plt.xlabel('semi-major axis (pixels)')
             plt.ylabel('Surface Brightness')
             plt.gca().set_yscale('log')
@@ -4286,6 +4302,8 @@ class EllipsePhotometry():
         labels = ['R','Halphax100']
         alphas = [1,.4,.6,.4]
         x = self.apertures_a*self.pixel_scale
+        # surface brightness is the average of a ring, so plot it mid-ring
+        xsb = ring_radius(self.apertures_a)*self.pixel_scale
         if self.image2_flag:
             fluxes = [self.flux1_erg,self.flux2_erg]
             flux_errs = [self.flux1_err_erg,self.flux2_err_erg]
@@ -4326,6 +4344,7 @@ class EllipsePhotometry():
         plt.legend(loc='lower right')
 
         plt.subplot(1,2,2)
+        x = xsb[plotflag]
 
         for i,t in enumerate(sbfluxes):
             y0 = sbfluxes[i][plotflag]          
