@@ -1256,18 +1256,19 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
     DISTANCE_MPC and DISTANCE_SOURCE hold the distance behind that luminosity
     (see get_distances).
 
-    CS-ZP images have no filter correction, so H*_FLUX_CGS is multiplied by
-    FILTER_CORRECTION * NII_FILTER_CORRECTION. CSGR_H*_FLUX_CGS is multiplied by
-    the same factor divided by FILTER_CORRECTION_CSGR. Magnitudes match the
-    fluxes.
+    CONT_OVERSUB is a constant for each filter pair. It restores the Halpha
+    light that is subtracted with the continuum, because the r-band image also
+    contains the line.
 
-    Each corrected flux, error and upper limit also has an _UNCORR column with
-    neither correction, for both CS-ZP and CS-gr. So for every row,
-    flux = flux_UNCORR * FILTER_CORRECTION * NII_FILTER_CORRECTION.
+    CS-gr images already include FILTER_CORRECTION_CSGR and CONT_OVERSUB, from
+    make_cs_gr.py. CS-ZP images include neither. Each corrected flux, error and
+    upper limit has an _UNCORR column with none of these corrections, so that
+    for both versions
 
-    make_cs_gr.py also multiplies CS-gr by a constant for Halpha light in the
-    r-band filter. CONT_OVERSUB_CSGR records it. It is still included in the
-    CSGR _UNCORR fluxes, and CS-ZP fluxes do not have it.
+        flux = flux_UNCORR * FILTER_CORRECTION * NII_FILTER_CORRECTION
+               * CONT_OVERSUB
+
+    Magnitudes match the corrected fluxes.
 
     Sizes, morphology, sky noise and fluxes in image units are not changed.
     HAFLUX_FILTER_CORRECTED marks a corrected table, so that running this again
@@ -1306,14 +1307,14 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
     tab["DISTANCE_SOURCE"] = distance_source
     tab["NII_HA_RATIO"] = nii_ha
     tab["NII_FILTER_CORRECTION"] = nii_correction
-    if "RFILTER_FILENAME" in tab.colnames:
-        tab["CONT_OVERSUB_CSGR"] = [
-            get_continuum_oversubtraction(str(r).strip(), h)
-            for r, h in zip(tab["RFILTER_FILENAME"], names)
-        ]
+    oversub = np.array([
+        get_continuum_oversubtraction(str(r).strip(), h)
+        for r, h in zip(tab["RFILTER_FILENAME"], names)
+    ])
+    tab["CONT_OVERSUB"] = oversub
 
-    total = correction * nii_correction
-    for prefix, already in [("", np.ones(len(tab))), ("CSGR_", applied)]:
+    total = correction * nii_correction * oversub
+    for prefix, already in [("", np.ones(len(tab))), ("CSGR_", applied * oversub)]:
         factor = total / already
         for col in get_halpha_flux_columns(tab, prefix):
             tab[f"{col}_UNCORR"] = tab[col] / already
@@ -1334,8 +1335,8 @@ def get_halpha_map_correction(cutout_dir, is_csgr, environment_file=VBEST_FILE):
     merged table. Returns a dictionary:
 
     flux_correction : multiply the image by this to get total Halpha + [NII],
-                      as in the table. It allows for the filter correction that
-                      is already in CS-gr images.
+                      as in the table. It allows for the corrections that are
+                      already in CS-gr images.
     nii_ha          : predicted [NII]/Halpha. Divide by 1 + nii_ha to get
                       Halpha alone.
     """
@@ -1351,6 +1352,8 @@ def get_halpha_map_correction(cutout_dir, is_csgr, environment_file=VBEST_FILE):
     correction = float(row["FILTER_CORRECTION"]) * float(row["NII_FILTER_CORRECTION"])
     if is_csgr:
         correction /= float(row["FILTER_CORRECTION_CSGR"])
+    else:
+        correction *= float(row["CONT_OVERSUB"])
     if not (np.isfinite(correction) and correction > 0):
         raise ValueError(f"No usable filter correction in {results}")
     return {"flux_correction": correction, "nii_ha": float(row["NII_HA_RATIO"])}

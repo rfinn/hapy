@@ -100,7 +100,8 @@ def make_cutout(path, vfid):
     Table({
         "TAG": [tag], "VFID": [vfid], "SCHEME": ["virgo"], "VR": [2100.0],
         "TELESCOPE": ["INT"], "HFILTER": ["Halpha"],
-        "HFILTER_FILENAME": ["WFC-Ha-197.fits"], "R24_MAG": [13.0],
+        "HFILTER_FILENAME": ["WFC-Ha-197.fits"],
+        "RFILTER_FILENAME": ["WFC-SDSSr-214.fits"], "R24_MAG": [13.0],
         "FILTER_CORRECTION": [1.1], "H_R24_FLUX_CGS": [1.0],
         "CSGR_H_R24_FLUX_CGS": [1.0],
     }).write(cutout / f"{tag}-results.ecsv", format="ascii.ecsv")

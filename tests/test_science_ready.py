@@ -116,6 +116,7 @@ def make_flux_table():
         "HFILTER": ["Halpha", "Halpha", "Ha6657", "Ha4nm"],
         "HFILTER_FILENAME": ["WFC-Ha-197.fits", "WFC-Ha-197.fits",
                              "WFC-Ha-227.fits", "90prime-Ha+4nm.fits"],
+        "RFILTER_FILENAME": ["WFC-SDSSr-214.fits"] * 3 + ["BOK90prime-BASSr.fits"],
         "VR": [1500.0, 2000.0, 2900.0, 2000.0],
         "FILTER_CORRECTION": [1.084, 1.050, 1.9, 1.029],
         "H_TOT_FLUX_CGS": np.ones(4),
@@ -138,10 +139,12 @@ def test_filter_corrections():
     assert new[3] == pytest.approx(1.01, abs=0.01)
     assert np.allclose(tab["FILTER_CORRECTION_CSGR"], old)
 
-    total = new * np.array(tab["NII_FILTER_CORRECTION"])
+    # CS-gr images already have the old filter correction and the constant factor
+    oversub = np.array(tab["CONT_OVERSUB"])
+    total = new * np.array(tab["NII_FILTER_CORRECTION"]) * oversub
     assert np.allclose(tab["H_TOT_FLUX_CGS"], total)
     assert np.allclose(tab["H_TOT_FLUX_CGS_ERR"], 0.1 * total)
-    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS"], total / old)
+    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS"], total / oversub / old)
     assert np.allclose(tab["H_PETRO_MAG"], 15 - 2.5 * np.log10(total))
     assert np.allclose(tab["R24_FLUX_CGS"], 1)
     assert np.allclose(tab["H50_ARCSEC"], 1)
@@ -152,16 +155,15 @@ def test_uncorrected_fluxes_are_kept():
     old = np.array(tab["FILTER_CORRECTION"])
     tab["H_TOT_FLUX_CGS_UPLIM"] = [2.0, 0.5, 2.0, 2.0]  # the second is no limit
     tab["NSATPIX_CORE_R"] = [100] * 4
-    tab["RFILTER_FILENAME"] = ["WFC-SDSSr-214.fits"] * 3 + ["BOK90prime-BASSr.fits"]
     tab = correct_saturated_limits(apply_filter_corrections(tab))
 
     assert np.allclose(tab["H_TOT_FLUX_CGS_UNCORR"], 1)
     assert np.allclose(tab["H_TOT_FLUX_CGS_ERR_UNCORR"], 0.1)
-    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS_UNCORR"], 1 / old)
+    assert np.allclose(tab["CSGR_H_TOT_FLUX_CGS_UNCORR"], 1 / old / tab["CONT_OVERSUB"])
 
-    assert np.allclose(tab["CONT_OVERSUB_CSGR"], [1.0768, 1.0768, 1.0656, 1.0734], atol=1e-3)
+    assert np.allclose(tab["CONT_OVERSUB"], [1.0768, 1.0768, 1.0656, 1.0734], atol=1e-3)
 
-    total = tab["FILTER_CORRECTION"] * tab["NII_FILTER_CORRECTION"]
+    total = tab["FILTER_CORRECTION"] * tab["NII_FILTER_CORRECTION"] * tab["CONT_OVERSUB"]
     for col in ["H_TOT_FLUX_CGS", "H_TOT_FLUX_CGS_ERR", "CSGR_H_TOT_FLUX_CGS"]:
         assert np.allclose(tab[col], tab[f"{col}_UNCORR"] * total)
     for col in ["H_TOT_FLUX_CGS_UPLIM", "H_TOT_FLUX_CGS_UPLIM_UNCORR"]:
