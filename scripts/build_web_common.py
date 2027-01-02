@@ -1,3 +1,6 @@
+import html as html_lib
+from urllib.parse import quote
+
 from astropy.io import fits
 from matplotlib import pyplot as plt
 import numpy as np
@@ -266,3 +269,179 @@ def plot_vf_gals(imx,imy,keepflag,cat,ax,galsize=120):
         #    rect= plt.Rectangle((imx[i]-size/2.,imy[j]-size/2.), size, size,fill=False, color='r')
         #    ax.add_artist(rect)
     pass
+
+
+# ----------------------------------------------------------------------
+# Helpers for the cutout inspection pages
+# (build_web_cutouts.py and build_cutout_index.py)
+# ----------------------------------------------------------------------
+
+THUMB_RGB = "thumb-rgb.jpg"
+THUMB_HA = "thumb-ha.jpg"
+
+# pipeline steps shown on the pages: (label, column)
+PIPELINE_STEPS = [
+    ("PSF", "PSF_OK"),
+    ("Mask", "MASK_OK"),
+    ("Photometry", "PHOT_OK"),
+    ("CS-gr photometry", "CSGR_PHOT_OK"),
+    ("r profile", "R_PROFILE_OK"),
+    ("Hα profile", "H_PROFILE_OK"),
+    ("HAPY morphology", "HAPY_MORPH_OK"),
+    ("Clumps CS-ZP", "HCL_OK"),
+    ("Clumps CS-gr", "CSGR_HCL_OK"),
+    ("Statmorph r", "R_SM_OK"),
+    ("Statmorph Hα", "H_SM_OK"),
+    ("GALFIT", "GAL_NC_OK"),
+    ("GALFIT + PSF", "GAL_CV_OK"),
+]
+
+PAGE_CSS = """
+:root{color-scheme:light;--ink:#14161a;--soft:#5b636b;--line:#d9dee1;--accent:#0b5d63;
+--good:#1a7340;--warn:#8a5a00;--bad:#b3261e;--tint:#eef5f5}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:#fff;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+a{color:var(--accent)}
+img{max-width:100%;display:block}
+main{max-width:1560px;margin:auto;padding:0 20px 60px}
+h1{font-size:30px;line-height:1.1;margin:0}
+h2{font-size:20px;margin:38px 0 10px;padding-top:12px;border-top:2px solid var(--ink)}
+h3{font-size:15px;margin:18px 0 6px}
+.soft{color:var(--soft)}
+.bar{position:sticky;top:0;z-index:5;background:var(--accent);color:#fff;padding:9px 20px;display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center}
+.bar a{color:#fff;text-decoration:none}.bar a:hover{text-decoration:underline}
+.bar .sp{flex:1}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 12px 5px 0;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--soft);font-size:13px;vertical-align:bottom}
+td.num,th.num{text-align:right}
+tr.this td{background:var(--tint)}
+.tag{display:inline-block;padding:1px 8px;border-radius:3px;font-size:13px;font-weight:600;border:1px solid currentColor;white-space:nowrap}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+"""
+
+
+def esc(value):
+    """Escape a value for HTML."""
+    return html_lib.escape(str(value), quote=True)
+
+
+def url(*parts):
+    """Relative link with each part quoted. Some tags contain + signs."""
+    return "/".join(quote(str(p)) for p in parts)
+
+
+def text(row, key, default=""):
+    """A string value, with masked and empty values replaced by the default."""
+    value = get_result(row, key, None)
+    if value is None or value is np.ma.masked:
+        return default
+    value = str(value).strip()
+    return default if value.lower() in ("", "--", "nan", "none", "masked") else value
+
+
+def number(row, key):
+    """A float, or NaN if the value is missing."""
+    value = get_result(row, key, np.nan)
+    if value is None or value is np.ma.masked:
+        return np.nan
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def flag(row, key):
+    """True, False, or None if the value is missing."""
+    value = get_result(row, key, None)
+    if value is None or value is np.ma.masked:
+        return None
+    if isinstance(value, str):
+        return {"true": True, "false": False}.get(value.strip().lower())
+    try:
+        return bool(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def fmt(value, spec=".2f", default="–"):
+    """Format a number, or return the default if it is not finite."""
+    return format(value, spec) if np.isfinite(value) else default
+
+
+def science_problems(row):
+    """
+    The reasons an observation is not SCIENCE_READY, in words.
+
+    These follow add_science_ready_columns() in hapy/utils/results_table.py.
+    """
+    problems = []
+    use = text(row, "CATALOG_USE").upper()
+    if use not in ("CLEAN", "USE"):
+        problems.append(f"visual review is {use}" if use else "no visual review")
+    if flag(row, "PHOT_OK") is not True:
+        problems.append("photometry failed")
+    if flag(row, "MASK_OK") is not True:
+        problems.append("mask failed")
+    if flag(row, "ELL0_MASK_WARN") or number(row, "MASKFRAC_GUESS_ELLIPSE") > 0.3:
+        fraction = np.nanmax(
+            [0, number(row, "MASKFRAC_GUESS_ELLIPSE"), number(row, "ELL0_MASKFRAC")]
+        )
+        problems.append(f"{100 * fraction:.0f}% of the galaxy is masked")
+    if number(row, "CUTOUT_ELL0_MISSING_FRAC_MAX") > 0.3:
+        missing = number(row, "CUTOUT_ELL0_MISSING_FRAC_MAX")
+        problems.append(f"{100 * missing:.0f}% of the galaxy is off the image")
+    if flag(row, "BRIGHT_STAR_FLAG"):
+        problems.append("bright star nearby")
+    if flag(row, "FILTER_WARNING"):
+        problems.append(f"filter correction is {number(row, 'FILTER_CORRECTION'):.2f}")
+    if flag(row, "BLANK_BOK_R_CORE"):
+        problems.append("saturated r-band core")
+    return problems
+
+
+def science_cautions(row):
+    """Warnings that do not change SCIENCE_READY, in words."""
+    cautions = []
+    if flag(row, "R_ZP_WARNING"):
+        cautions.append("uncertain r zero point")
+    if flag(row, "SCIENCE_READY") and flag(row, "HMORPH_READY") is False:
+        cautions.append("filter correction too large for Hα morphology")
+    if flag(row, "ELL_MISMATCH"):
+        cautions.append("starting and final ellipses differ")
+    if flag(row, "R_PROFILE_NONCENTRAL_PEAK"):
+        cautions.append("r profile peaks away from the center")
+    if text(row, "CSGR_H_R24_STATUS") == "limit":
+        cautions.append("Hα flux is an upper limit")
+    return cautions
+
+
+def failed_steps(row):
+    """Labels of the pipeline steps that did not succeed."""
+    return [label for label, key in PIPELINE_STEPS if flag(row, key) is False]
+
+
+def read_results_table(path):
+    """Read the merged results table, adding the science-ready flags if needed."""
+    tab = Table.read(path)
+    if "SCIENCE_READY" not in tab.colnames:
+        from hapy.utils.results_table import add_science_ready_columns
+        tab = add_science_ready_columns(tab)
+    return tab
+
+
+def tag_index(tab):
+    """Dictionary from TAG to row number."""
+    return {str(t).strip(): i for i, t in enumerate(tab["TAG"])}
+
+
+def science_badge(row):
+    """Coloured label for SCIENCE_READY."""
+    ready = flag(row, "SCIENCE_READY")
+    if ready is None:
+        return '<span class="tag soft">Not in results table</span>'
+    if ready:
+        return '<span class="tag good">Science ready</span>'
+    return '<span class="tag bad">Not science ready</span>'

@@ -246,12 +246,17 @@ python ~/github/hapy/scripts/validate_dashboards.py merged_results_virgo_${RUNDA
 
 ## 11. Build webpages for review
 
+Make the table with the best duplicates first (`inspect_cs_images.py make-table`, section 12). The pages get the science-ready flag, the selected observation and the review notes from it.
+
 ```bash
+TABLE=merged_results_virgo_20260628_with_best_duplicate.fits
 find ${ROOTDIR}/cutouts -mindepth 1 -maxdepth 1 -type d -printf "%f\n" | sort > cutout_list_buildwebpages.txt
-python ~/github/hapy/scripts/build_web_cutouts.py --cutoutdir ${ROOTDIR}/cutouts --outdir ${ROOTDIR}/html/cutouts --oneimage $(head -1 cutout_list_buildwebpages.txt)
-parallel --bar -j 20 --joblog build_web_cutouts.joblog --results build_web_logs python ~/github/hapy/scripts/build_web_cutouts.py --cutoutdir ${ROOTDIR}/cutouts --oneimage {} --outdir ${ROOTDIR}/html/cutouts :::: cutout_list_buildwebpages.txt
-python ~/github/hapy/scripts/build_cutout_index.py --runroot /data-pool/Halpha/hapy-output-20260626/ --results-table merged_results_virgo_20260628.fits
+python ~/github/hapy/scripts/build_web_cutouts.py --cutoutdir ${ROOTDIR}/cutouts --outdir ${ROOTDIR}/html/cutouts --results-table $TABLE --oneimage $(head -1 cutout_list_buildwebpages.txt)
+python ~/github/hapy/scripts/build_web_cutouts.py --cutoutdir ${ROOTDIR}/cutouts --outdir ${ROOTDIR}/html/cutouts --results-table $TABLE --ncpu 16
+python ~/github/hapy/scripts/build_cutout_index.py --runroot ${ROOTDIR} --results-table $TABLE
 ```
+
+The second `build_web_cutouts.py` command makes all the pages. It lists any page that had a problem at the end. Open `html/cutouts/index.html` to start.
 
 Sync webpages to the server:
 

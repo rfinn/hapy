@@ -1,294 +1,265 @@
 #!/usr/bin/env python
-
 """
-build_cutout_index.py
+Build the index page for the pages made by build_web_cutouts.py.
 
-Build an index page for per-cutout HAPY webpages.
+USAGE
+-----
+    python build_cutout_index.py --runroot ROOT \
+        --results-table ROOT/merged_results_with_best_duplicate.fits
 
 Expected layout:
-    runroot/
-        cutouts/
-            <tag>/
-                *-results.ecsv
-        html/
-            cutouts/
-                <tag>/
-                    <tag>.html
-                    ...png/jpg assets...
+
+    ROOT/cutouts/<tag>/             cutout folders
+    ROOT/html/cutouts/<tag>/        pages from build_web_cutouts.py
+    ROOT/html/cutouts/index.html    written here
+
+Use the results table written by inspect_cs_images.py make-table, which has the
+science-ready flags and the selected duplicates.
 """
 
 import argparse
 from pathlib import Path
-from hapy.utils.results_table import prepare_analysis_table
+
+import numpy as np
 
 from build_web_common import (
-    find_results_file,
-    read_results_row,
-    get_result,
-    fmt_result,
-    status_cell,
-    combined_flag,
+    PAGE_CSS, THUMB_HA, THUMB_RGB, esc, failed_steps, flag, fmt, number,
+    read_results_table, science_cautions, science_problems, tag_index, text, url,
 )
+from hapy.utils.results_table import prepare_analysis_table
 
+INDEX_CSS = """
+main{max-width:none}
+h1{margin:22px 0 4px}
+td small{font-size:13px;overflow-wrap:anywhere}td:first-child{min-width:210px}
+th,td{white-space:normal}td.num{white-space:nowrap}
+form{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:14px 0}
+label{font-size:13px;color:var(--soft)}
+input,select{display:block;font:inherit;color:var(--ink);padding:6px 8px;border:1px solid var(--soft);border-radius:3px;background:#fff;height:36px}
+input{width:230px}
+form button{font:inherit;height:36px;padding:0 14px;border:1px solid var(--accent);background:#fff;color:var(--accent);border-radius:3px;cursor:pointer}
+thead th{position:sticky;top:0;background:#fff;z-index:2;border-bottom:2px solid var(--ink)}
+th button{all:unset;cursor:pointer}th button:focus-visible{outline:2px solid var(--accent)}
+th[aria-sort=ascending] button::after{content:" ▲"}th[aria-sort=descending] button::after{content:" ▼"}
+td img{max-width:none;width:110px;height:110px;object-fit:cover;background:#eee}
+td.why{min-width:190px;font-size:14px}
+tr[hidden]{display:none}
+"""
 
-def find_local_legacy_jpg(html_cutout_dir):
-    """
-    Find a local legacy jpg already copied into the html/cutouts/<tag>/ directory.
-    """
-    patterns = ["*legacy*.jpg", "*legacy*.jpeg", "*.jpg", "*.jpeg"]
-    for pattern in patterns:
-        matches = sorted(html_cutout_dir.glob(pattern))
-        if matches:
-            return matches[0]
-    return None
-
-def find_mask_diagnostic_png(html_cutout_dir):
-    """
-    Find a local mask diagnostic png already copied into the html/cutouts/<tag>/ directory.
-    """
-    patterns = ["*diagnostic.png",]
-    for pattern in patterns:
-        matches = sorted(html_cutout_dir.glob(pattern))
-        if len(matches) > 0:
-            for m in matches:
-                if "seg-diagnostic" in m.name: # skip the 5-panel plot and use the two panel one for index page
-                    continue
-                if "clumps-diagnostic" in m.name: # skip the 5-panel plot and use the two panel one for index page
-                    continue                
-                return m
-    return None
-
-
-def collect_entries(runroot):
-    runroot = Path(runroot).resolve()
-    html_root = runroot / "html" / "cutouts"
-    cutout_root = runroot / "cutouts"
-
-    entries = []
-
-    for subdir in sorted(html_root.iterdir()):
-        if not subdir.is_dir():
-            continue
-
-        tag = subdir.name
-        galname = tag.split('-')[0]
-        html_file = subdir / f"{tag}.html"
-        if not html_file.exists():
-            print("WARNING: no html page for ",html_file)
-            #continue
-
-        cutout_dir = cutout_root / tag
-        results_file = find_results_file(cutout_dir)
-        results_row = read_results_row(results_file) if results_file is not None else None
-
-        legacy_jpg = find_local_legacy_jpg(subdir)
-        mask_diagnostic_png = find_mask_diagnostic_png(subdir)        
-
-        mask_ok = get_result(results_row, "MASK_OK", None)
-        bright_star = get_result(results_row, "BRIGHT_STAR_FLAG", None)
-        phot_ok = get_result(results_row, "PHOT_OK", None)
-        psf_ok = get_result(results_row, "PSF_OK", None)
-        hapy_morph_ok = get_result(results_row, "HAPY_MORPH_OK", None)        
-
-        r_prof_ok = get_result(results_row, "R_PROFILE_OK", None)
-        h_prof_ok = get_result(results_row, "H_PROFILE_OK", None)
-        profile_ok = combined_flag(r_prof_ok, h_prof_ok)
-
-        r_sm_ok = get_result(results_row, "R_SM_FLAG", None)
-        h_sm_ok = get_result(results_row, "H_SM_FLAG", None)
-        statmorph_ok = combined_flag(r_sm_ok, h_sm_ok)
-
-        gal_nc_ok = get_result(results_row, "GAL_NC_OK", None)
-        gal_cv_ok = get_result(results_row, "GAL_CV_OK", None)
-        galfit_ok = combined_flag(gal_nc_ok, gal_cv_ok)
-
-        entry = dict(
-            tag=tag,
-            galname=galname,
-            html_file=html_file,
-            legacy_jpg=legacy_jpg,
-            mask_diagnostic_png=mask_diagnostic_png,            
-            results_row=results_row,
-            mask_ok=mask_ok,
-            bright_star=bright_star,
-            phot_ok=phot_ok,
-            hapy_morph_ok=hapy_morph_ok,
-            psf_ok=psf_ok,
-            profile_ok=profile_ok,
-            r_prof_ok=r_prof_ok,
-            h_prof_ok=h_prof_ok,            
-            statmorph_ok=statmorph_ok,
-            r_sm_ok=r_sm_ok,
-            h_sm_ok=h_sm_ok,            
-            galfit_ok=galfit_ok,
-            gal_nc_ok=gal_nc_ok,
-            gal_cv_ok=gal_cv_ok,            
-            status=get_result(results_row, "STATUS", ""),
-            stage=get_result(results_row, "STAGE", ""),
-            r_fwhm=fmt_result(results_row, "R_FWHM_PSF", "{:.2f}"),
-            h_fwhm=fmt_result(results_row, "H_FWHM_PSF", "{:.2f}"),
-        )
-        entries.append(entry)
-
-    return entries
-
-
-def write_index(entries, outfile, tab):
-    outfile = Path(outfile)
-    review_priority_map = {
-        str(row["TAG"]): str(row["REVIEW_PRIORITY"]).strip().lower()
-        for row in tab
+INDEX_SCRIPT = """
+{
+const form = document.querySelector('form'), body = document.querySelector('tbody');
+const rows = [...body.rows], count = document.getElementById('count');
+const show = {
+  all: r => true,
+  ready: r => r.dataset.ready === '1',
+  sample: r => r.dataset.ready === '1' && r.dataset.use === '1',
+  notready: r => r.dataset.ready === '0',
+  repeat: r => +r.dataset.n > 1,
+  failed: r => r.dataset.failed === '1',
+  high: r => r.dataset.priority === 'high',
+};
+const apply = () => {
+  const words = form.q.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  let n = 0;
+  for (const r of rows) {
+    const ok = show[form.show.value](r)
+      && (!form.tel.value || r.dataset.tel === form.tel.value)
+      && (!form.use.value || r.dataset.review === form.use.value)
+      && words.every(w => r.dataset.text.includes(w));
+    r.hidden = !ok;
+    n += ok;
+  }
+  count.textContent = `Showing ${n} of ${rows.length}`;
+};
+form.addEventListener('input', apply);
+form.addEventListener('submit', e => e.preventDefault());
+form.addEventListener('reset', () => setTimeout(apply));
+// the browser puts the filters back when you return from a cutout page
+addEventListener('pageshow', () => setTimeout(apply));
+document.querySelectorAll('th button').forEach(b => b.onclick = () => {
+  const th = b.parentNode, up = th.getAttribute('aria-sort') !== 'ascending';
+  for (const o of th.parentNode.cells) o.removeAttribute('aria-sort');
+  th.setAttribute('aria-sort', up ? 'ascending' : 'descending');
+  const value = r => r.cells[th.cellIndex].dataset.v ?? r.cells[th.cellIndex].textContent;
+  const numeric = th.classList.contains('num');
+  rows.sort((a, c) => {
+    const x = value(a), y = value(c);
+    if (numeric) {
+      // missing values always go last
+      if (x === '' || y === '') return (x === '') - (y === '');
+      return up ? x - y : y - x;
     }
-    qc_tier_map = {
-        str(row["TAG"]): str(row["QC_TIER"]).strip().lower()
-        for row in tab
-    }
+    return up ? x.localeCompare(y) : y.localeCompare(x);
+  });
+  body.append(...rows);
+});
+apply();
+}
+"""
 
-    def review_priority_cell(priority):
-        color_map = {
-            "high": "#f8d7da",    # red
-            "medium": "#fff3cd",  # yellow
-            "low": "#d4edda",     # green
-        }
-        color = color_map.get(priority, "white")
-        label = "" if priority in ("", "nan", "none") else priority
-        #label = priority if priority else ""
-        return f"<td style='background-color: {color};'>{label}</td>"
 
-    lines = []
-    lines.append("<html><body>")
-    lines.append("<style type='text/css'>")
-    lines.append("body { font-family: Arial, sans-serif; margin: 20px; }")
-    lines.append("table, td, th { padding: 6px; text-align: center; border: 1px solid black; border-collapse: collapse; }")
-    lines.append("th { background-color: #f0f0f0; }")
-    lines.append("img.thumb { max-width: 180px; height: auto; }")
-    lines.append("a { text-decoration: none; color: #1565c0; }")
-    lines.append("a:hover { text-decoration: underline; }")
-    lines.append("</style>")
+def number_cell(value, spec):
+    """Table cell that sorts by its full value."""
+    data = repr(float(value)) if np.isfinite(value) else ""
+    return f'<td class="num" data-v="{data}">{fmt(value, spec)}</td>'
 
-    lines.append("<h1>HAPY Cutout Index</h1>")
-    lines.append(f"<p>Found {len(entries)} cutout pages.</p>")
 
-    lines.append("<table width='95%'>")
-    lines.append("<tr>")
-    headers = [
-        "Index",
-        "GALID",
-        "Legacy",
-        "Mask Diag",
-        "Cutout Page",
-        "Review",
-        "QC Tier",
-        "PSF",
-        "R FWHM",
-        "H&alpha; FWHM",        
-        "Mask",
-        "Star Flag",
-        "Phot",
-        "R Prof",
-        "H&alpha; Prof",
-        "HAPY Morph",
-        "R SM",
-        "H&alpha; SM",        
-        "GAL NC",
-        "GAL CV",        
-        "Status",
-        "Stage",
-    ]
-    for h in headers:
-        lines.append(f"<th>{h}</th>")
-    lines.append("</tr>")
+def image_cell(html_root, tag, name):
+    if not (html_root / tag / name).exists():
+        return '<td class="soft">–</td>'
+    page = url(tag, tag + ".html")
+    return (f'<td><a href="{page}"><img loading="lazy" width="110" height="110" '
+            f'src="{url(tag, name)}" alt=""></a></td>')
 
-    for i, e in enumerate(entries, start=1):
-        review_priority = review_priority_map.get(str(e["tag"]), "")
-        qc_tier = qc_tier_map.get(str(e["tag"]), "")
-        qc_tier = str(qc_tier).upper()
-        lines.append("<tr>")
-        lines.append(f"<td>{i}</td>")
-        lines.append(f"<td>{e['galname']}</td>")
 
-        if e["legacy_jpg"] is not None:
-            rel_jpg = f"{e['tag']}/{e['legacy_jpg'].name}"
-            lines.append(
-                f"<td><a href='{rel_jpg}' target='_blank'>"
-                f"<img class='thumb' src='{rel_jpg}' alt='legacy image for {e['tag']}'></a></td>"
-            )
-        else:
-            lines.append("<td>Missing</td>")
+def index_row(html_root, tag, row):
+    """One row of the index table. row is None if the tag is not in the results table."""
+    has_page = (html_root / tag / f"{tag}.html").exists()
+    name = esc(text(row, "GALNAME", tag))
+    link = f'<a href="{url(tag, tag + ".html")}"><b>{name}</b></a>' if has_page else (
+        f'<b>{name}</b> <span class="bad">no page</span>')
+    ready, use = flag(row, "SCIENCE_READY"), flag(row, "USE_FOR_SCIENCE")
+    review = text(row, "CATALOG_USE")
+    priority = text(row, "REVIEW_PRIORITY").lower()
+    count = number(row, "N_DUP")
+    count = int(count) if np.isfinite(count) else 1
+    failed = failed_steps(row)
+    problems = science_problems(row) if ready is False else []
+    cautions = science_cautions(row)
 
-        if e["mask_diagnostic_png"] is not None:
-            rel_jpg = f"{e['tag']}/{e['mask_diagnostic_png'].name}"
-            lines.append(
-                f"<td><a href='{rel_jpg}' target='_blank'>"
-                f"<img class='thumb' src='{rel_jpg}' alt='mask diagnostic for {e['tag']}'></a></td>"
-            )
-        else:
-            lines.append("<td>Missing</td>")
-            
-        rel_html = f"{e['tag']}/{e['tag']}.html"
-        lines.append(f"<td><a href='{rel_html}'>{e['tag']}</a></td>")
-        lines.append(review_priority_cell(review_priority))
-        lines.append(f"<td>{qc_tier}</td>")        
-        lines.append(f"<td>{status_cell(e['psf_ok'])}</td>")
-        lines.append(f"<td>{e['r_fwhm']}</td>")
-        lines.append(f"<td>{e['h_fwhm']}</td>")        
-        lines.append(f"<td>{status_cell(e['mask_ok'])}</td>")
-        lines.append(f"<td>{status_cell((e['bright_star']==0))}</td>")
-        lines.append(f"<td>{status_cell(e['phot_ok'])}</td>")
+    if ready is None:
+        status = '<span class="soft">not in table</span>'
+    else:
+        status = (f'<span class="tag {"good" if ready else "bad"}">'
+                  f'{"Ready" if ready else "Not ready"}</span>')
+    observations = "1"
+    if count > 1:
+        observations = f'{count}, ' + ("<b>selected</b>" if use else "not selected")
+    why = [f'<span class="bad">{esc(p)}</span>' for p in problems]
+    why += [f'<span class="warn">{esc(c)}</span>' for c in cautions]
+    notes = [text(row, k) for k in ("VIS_CLASS", "VIS_NOTE", "MASK_ISSUE", "MASK_NOTE")]
+    notes = "; ".join(n for n in notes if n)
+    tier = text(row, "QC_TIER")
+    shade = {"high": "bad", "medium": "warn"}.get(priority, "soft")
+    telescope = text(row, "TELESCOPE")
 
-        lines.append(f"<td>{status_cell(e['r_prof_ok'])}</td>")
-        lines.append(f"<td>{status_cell(e['h_prof_ok'])}</td>")
-        lines.append(f"<td>{status_cell(e['hapy_morph_ok'])}</td>")        
-        
-        lines.append(f"<td>{status_cell(e['r_sm_ok'])}</td>")
-        lines.append(f"<td>{status_cell(e['h_sm_ok'])}</td>")        
-        lines.append(f"<td>{status_cell(e['gal_nc_ok'])}</td>")
-        lines.append(f"<td>{status_cell(e['gal_cv_ok'])}</td>")        
+    search = " ".join([tag, name, review, notes, *problems, *cautions, *failed]).lower()
+    data = dict(
+        text=search, tel=telescope, review=review.upper(), priority=priority, n=count,
+        ready="" if ready is None else int(ready), use="" if use is None else int(use),
+        failed=int(bool(failed)),
+    )
+    attributes = " ".join(f'data-{k}="{esc(v)}"' for k, v in data.items())
+    return (
+        f"<tr {attributes}>"
+        f'<td data-v="{esc(tag)}">{link}<br><small class="soft">{esc(tag)}</small></td>'
+        + image_cell(html_root, tag, THUMB_RGB) + image_cell(html_root, tag, THUMB_HA)
+        + f"<td>{esc(telescope)}</td><td>{status}</td>"
+        f'<td class="num" data-v="{count}">{observations}</td>'
+        f'<td class="why">{"<br>".join(why)}</td>'
+        f'<td class="why"><b>{esc(review)}</b> {esc(notes)}</td>'
+        f'<td class="{shade}" data-v="{dict(high=1, medium=2, low=3).get(priority, 4)}">'
+        f"{esc(priority)}</td><td>{esc(tier)}</td>"
+        + number_cell(number(row, "R_FWHM_PSF"), ".2f")
+        + number_cell(number(row, "H_FWHM_PSF"), ".2f")
+        + number_cell(number(row, "FILTER_CORRECTION"), ".2f")
+        + number_cell(number(row, "R24_MAG"), ".2f")
+        + number_cell(number(row, "H_TOT_FLUX_CGS") / 1e-14, ".2f")
+        + number_cell(number(row, "CSGR_H_TOT_FLUX_CGS") / 1e-14, ".2f")
+        + f'<td class="why">{esc(", ".join(failed))}</td></tr>'
+    )
 
-        lines.append(f"<td>{e['status']}</td>")
-        lines.append(f"<td>{e['stage']}</td>")
-        lines.append("</tr>")
 
-    lines.append("</table>")
-    lines.append("</body></html>")
+# (title, numeric, whether it can be sorted)
+COLUMNS = [
+    ("Cutout", False, True), ("Legacy", False, False), ("CS-gr", False, False),
+    ("Telescope", False, True), ("Science", False, True), ("Observations", True, True),
+    ("Warnings", False, True), ("Visual review", False, True), ("Priority", False, True),
+    ("QC tier", False, True), ("Seeing r (″)", True, True), ("Seeing Hα (″)", True, True),
+    ("Filter corr.", True, True), ("r mag (R24)", True, True),
+    ("Hα CS-ZP", True, True), ("Hα CS-gr", True, True), ("Failed or not run", False, True),
+]
 
-    outfile.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Wrote {outfile}")
+
+def options(values, everything):
+    return f'<option value="">{everything}</option>' + "".join(
+        f'<option value="{esc(v)}">{esc(v)}</option>' for v in values)
+
+
+def build_index(runroot, tab, title):
+    """Write the index page and return its path."""
+    html_root = Path(runroot) / "html" / "cutouts"
+    index = tag_index(tab)
+    tags = {p.name for p in html_root.iterdir() if p.is_dir()}
+    cutouts = Path(runroot) / "cutouts"
+    if cutouts.is_dir():
+        # list the cutouts without a page too, so a failed page is not missed
+        tags |= {p.name for p in cutouts.iterdir() if p.is_dir()}
+    tags = sorted(tags)
+    get = {t: tab[index[t]] if t in index else None for t in tags}
+    rows = [index_row(html_root, t, get[t]) for t in tags]
+
+    ready = [t for t in tags if flag(get[t], "SCIENCE_READY")]
+    sample = [t for t in ready if flag(get[t], "USE_FOR_SCIENCE")]
+    summary = f"{len(tags)} cutouts, {len(ready)} science ready"
+    if "USE_FOR_SCIENCE" in tab.colnames:
+        summary += f", {len(sample)} science-ready galaxies"
+    telescopes = sorted({text(r, "TELESCOPE") for r in get.values()} - {""})
+    reviews = sorted({text(r, "CATALOG_USE").upper() for r in get.values()} - {""})
+    header = "".join(
+        f'<th{" class=num" if numeric else ""}>'
+        + (f'<button type="button">{t}</button>' if sortable else t) + "</th>"
+        for t, numeric, sortable in COLUMNS)
+
+    page = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{esc(title)}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>{PAGE_CSS}{INDEX_CSS}</style></head><body><main>
+<h1>{esc(title)}</h1>
+<div class="soft">{summary}. Hα fluxes are totals in 10⁻¹⁴ erg/s/cm².</div>
+<form>
+<label>Search names, notes and warnings<input id="q" name="q" type="search"></label>
+<label>Show<select id="show" name="show">
+<option value="all">All cutouts</option>
+<option value="sample">Science ready and selected</option>
+<option value="ready">Science ready</option>
+<option value="notready">Not science ready</option>
+<option value="repeat">Galaxies observed more than once</option>
+<option value="high">High review priority</option>
+<option value="failed">A step failed or was not run</option></select></label>
+<label>Telescope<select id="tel" name="tel">{options(telescopes, "All")}</select></label>
+<label>Visual review<select id="use" name="use">{options(reviews, "All")}</select></label>
+<button type="reset">Clear</button><span id="count"></span>
+</form>
+<table><thead><tr>{header}</tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody></table></main><script>{INDEX_SCRIPT}</script></body></html>
+"""
+    outfile = html_root / "index.html"
+    outfile.write_text(page, encoding="utf-8")
+    missing = [t for t in tags if not (html_root / t / f"{t}.html").exists()]
+    if missing:
+        print(f"WARNING: {len(missing)} cutouts have no page: {', '.join(missing[:10])}")
+    print(f"Wrote {outfile} with {len(tags)} cutouts")
+    return outfile
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build index.html for HAPY cutout webpages.")
-    parser.add_argument(
-        "--runroot",
-        required=True,
-        help="Run directory containing cutouts/ and html/cutouts/"
-    )
-    parser.add_argument(
-        "--results-table",
-        required=True,
-        help="This is likely merged_results.fits that is in runroot directory."
-    )
+    parser = argparse.ArgumentParser(description="Build the index of the HAPY cutout pages.")
+    parser.add_argument("--runroot", required=True,
+                        help="Run directory containing cutouts/ and html/cutouts/")
+    parser.add_argument("--results-table", required=True,
+                        help="Merged results table with the science-ready and duplicate columns")
+    parser.add_argument("--title", help="Page title. Default: the name of the run directory")
     args = parser.parse_args()
 
     runroot = Path(args.runroot).resolve()
-    entries = collect_entries(runroot)
+    # adds REVIEW_PRIORITY and QC_TIER
+    tab = prepare_analysis_table(read_results_table(args.results_table))
+    build_index(runroot, tab, args.title or f"HAPY cutouts: {runroot.name}")
 
-    # look for merged_results.fits in runroot
-    from astropy.table import Table
-    tab = Table.read(args.results_table)
-    tab = prepare_analysis_table(tab)
 
-    
-    print("Checking columns after prepare_analysis_table:")
-    check_cols = ["REVIEW_PRIORITY", "QC_TIER"]
-    for c in tab.columns:
-        for rc in check_cols:
-            if rc in c:
-                print("\tGood news!  I found ",rc)
-            
-    outfile = runroot / "html" / "cutouts" / "index.html"
-    write_index(entries, outfile, tab)
-
-    
 if __name__ == "__main__":
     main()
