@@ -276,7 +276,7 @@ With a flag of 2, the clumps are measured at the same limit, but neighbouring cl
 
 A flag of 16 means that the galaxy has an axis ratio (`ELLIP_BA`) below 0.35. Subtracting the smooth light leaves a thin disk behind, so the disk itself is counted as one or more r clumps. The same can happen in the `SUB_` Hα columns when Hα fills the disk. Spiral arms also count as r clumps in galaxies that are not edge-on.
 
-`HCL_FS_APER_FRAC_R` and `HCL_FS_APER_FRAC_H` compare how much of the light is in the center in the two bands. They use the same pixels in both bands and do not depend on finding clumps. They are NaN if more than 10% of the aperture is masked or saturated. The Hα value means little when Hα is not detected. `NUCLEAR_FLUX_FRAC` is different: it is the share of the *clump* flux that is in nuclear clumps.
+`HCL_FS_APER_FRAC_R` and `HCL_FS_APER_FRAC_H` compare how much of the light is in the center in the two bands. They use the same pixels in both bands and do not depend on finding clumps. They are NaN if more than 10% of the aperture is masked or saturated. The Hα value means little when Hα is not detected. It is negative when the continuum subtraction removes slightly too much light from a bright center with little Hα, as in NGC 5337. This is not flagged. Treat those values as no measurable Hα in the center. `NUCLEAR_FLUX_FRAC` is different: it is the share of the *clump* flux that is in nuclear clumps.
 
 The saved files are `<tag>-fixed-seeing-clumps-segm.fits` and `<tag>-fixed-seeing-clumps.png` for CS-ZP, with `<tag>-csgr` for CS-gr and `<tag>-r` for r. For the physical sizes, `<tag>` is followed by `-300pc` or `-400pc`.
 
