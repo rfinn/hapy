@@ -2,7 +2,8 @@
 Milky Way dust and stellar absorption corrections for Halpha fluxes.
 
 These give the *_FLUX_CGS_CORR columns. The other flux columns do not change.
-SFR maps (make_sfr_map.py) use the Milky Way dust correction only.
+SFR maps (make_sfr_map.py) use the Milky Way dust correction only. Stellar mass
+maps (make_mstar_map.py) use the g and r extinctions from the same table.
 Dust inside each galaxy is not corrected.
 """
 
@@ -70,6 +71,20 @@ def get_mw_extinction_factor(cutout_dir, legacy_file=LEGACY_FILE):
     if not np.isfinite(factor):
         raise ValueError(f"No Milky Way transmission for {vfid} in {legacy_file}")
     return factor
+
+
+def get_mw_extinction_gr(cutout_dir, legacy_file=LEGACY_FILE):
+    """Milky Way A_g and A_r in mag for a cutout directory named VFIDxxxx-..."""
+    vfid = Path(cutout_dir).name.split("-")[0]
+    filename = Path(legacy_file).expanduser()
+    if not filename.exists():
+        raise FileNotFoundError(f"{filename} not found. It has MW_TRANSMISSION_R.")
+    tab = Table.read(filename)
+    rows = np.where(_text(tab["VFID"]) == vfid)[0]
+    trans = [_floats(tab, f"MW_TRANSMISSION_{b}")[rows[0]] if len(rows) else np.nan for b in "GR"]
+    if not all(t > 0 for t in trans):
+        raise ValueError(f"No Milky Way transmission for {vfid} in {legacy_file}")
+    return tuple(float(-2.5 * np.log10(t)) for t in trans)
 
 
 def get_absorption_ew(vfids, gr):

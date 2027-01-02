@@ -36,11 +36,16 @@ def make_mstar_map(
     smoothing=15,
     output_suffix="vcosmic",
     overwrite=True,
+    mw_extinction=(0.0, 0.0),
 ):
     """
     Make stellar-mass map from Legacy r-band luminosity and Legacy g-r color.
 
     Output image is linear stellar mass in units of 1e7 Msun per pixel.
+
+    mw_extinction is the Milky Way (A_g, A_r) in mag. The Legacy images are not
+    corrected for it. Correcting makes galaxies brighter but bluer, so the mass
+    usually goes down. Dust inside the galaxy is not corrected.
     """
     cutout_dir = Path(cutout_dir)
     tag = cutout_dir.name
@@ -85,7 +90,8 @@ def make_mstar_map(
 
     legacy_gr = find_one("*gr-smooth.fits", legacy_dir)
     grhdu = fits.open(legacy_gr)
-    mag_gr = grhdu[0].data.astype(float)
+    a_g, a_r = mw_extinction
+    mag_gr = grhdu[0].data.astype(float) - (a_g - a_r)
 
     good = np.isfinite(rsmooth) & (rsmooth > 0) & np.isfinite(mag_gr)
 
@@ -95,6 +101,7 @@ def make_mstar_map(
         - 2.5 * np.log10(rsmooth[good])
         - 5.0 * np.log10(dist.to("pc").value)
         + 5.0
+        - a_r
     )
 
     logmstar = np.full_like(rsmooth, np.nan, dtype=float)
@@ -113,6 +120,8 @@ def make_mstar_map(
     hdr["ML_BR"] = (BR_RC15, "log M/L color coefficient")
     hdr["RIMAGE"] = (legacy_r.name, "Legacy r image used for luminosity")
     hdr["GRIMAGE"] = (legacy_gr.name, "Legacy g-r image used for color")
+    hdr["MWEXT_G"] = (float(a_g), "Milky Way A_g corrected, mag")
+    hdr["MWEXT_R"] = (float(a_r), "Milky Way A_r corrected, mag")
     hdr["SMOOTH"] = (int(smoothing), "Boxcar smoothing size in pixels")
 
     hdr["LUMSRC"] = ("legacy-r-ha", "Luminosity image used")

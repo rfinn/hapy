@@ -163,6 +163,19 @@ def test_sfr_map_matches_the_table_without_nii(tabledir, monkeypatch, image, flu
     assert np.allclose(corrected, plain * expected)
 
 
+def test_mass_map_corrects_for_milky_way_dust(tabledir, monkeypatch):
+    cutout = make_cutout(tabledir, "VFID0002")
+    options = ["--distance-mpc", 30, "--overwrite"]
+    run(make_mstar_map, monkeypatch, cutout, *options, "--output-suffix", "plain")
+    run(make_mstar_map, monkeypatch, cutout, *options,
+        "--scheme", "virgo", "--tabledir", tabledir)
+    plain = fits.getdata(cutout / f"{cutout.name}-mstar-plain.fits")
+    data, header = fits.getdata(cutout / f"{cutout.name}-mstar-vbest.fits", header=True)
+    a_g, a_r = -2.5 * np.log10([0.85, 0.9])
+    assert header["MWEXT_R"] == pytest.approx(a_r)
+    assert np.allclose(data, plain * 10 ** (0.4 * a_r - 1.497 * (a_g - a_r)))
+
+
 def test_sfr_map_needs_milky_way_dust(tabledir, monkeypatch):
     cutout = make_cutout(tabledir, "VFID0002")
     (tabledir / LEGACY_FILE.name).unlink()
