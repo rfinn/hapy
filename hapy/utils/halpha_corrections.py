@@ -30,6 +30,22 @@ ABSORPTION_VS_GR = [-1.195, 2.960]
 TYPICAL_ABSORPTION_EW = 2.3
 ABSORPTION_EW_ERR = 0.5
 
+# Continuum subtraction error in Angstroms, from the scatter between duplicate
+# CS-gr observations with weak Halpha (19 pairs, after removing the sky noise)
+CONTINUUM_EW_ERR = 2.3
+
+# Sky noise in an aperture, relative to sqrt(npix) times the noise per pixel:
+#     sqrt(a**2 + (b * sqrt(area in arcsec^2))**2)
+# a is correlated noise and b is the uneven background. From empty boxes of
+# 3 to 60 arcsec in 100 cutouts. MOS is rough: few of its cutouts are that big.
+SKY_NOISE_GROWTH = {
+    "BOK": (1.3, 0.065),
+    "INT": (1.5, 0.147),
+    "HDI": (1.2, 0.060),
+    "MOS": (3.0, 0.26),
+}
+UPPER_LIMIT_NSIGMA = 3
+
 
 def _text(values):
     return np.array([
@@ -130,6 +146,56 @@ def _r_flux_within(tab, radius):
     return flux
 
 
+def _aperture_sky_noise(tab, radius):
+    """CS-gr sky noise (erg/s/cm^2) in an elliptical aperture, with the filter corrections."""
+    growth = np.array([
+        SKY_NOISE_GROWTH.get(t, (np.nan, np.nan)) for t in _text(tab["TELESCOPE"])
+    ], dtype=float)
+    side = np.sqrt(np.pi * radius ** 2 * _floats(tab, "ELL0_BA"))
+    white = _floats(tab, "CSGR_SKYSTD_PHYS") * _floats(tab, "PIXSCALE") * side
+    for col in ["FILTER_CORRECTION", "NII_FILTER_CORRECTION", "CONT_OVERSUB"]:
+        white = white * _floats(tab, col)
+    return white * np.hypot(growth[:, 0], growth[:, 1] * side)
+
+
+def _add_upper_limits(tab, per_ew, absorption, dust):
+    """
+    Add full errors, upper limits and detection flags for the CS-gr fluxes.
+
+    CSGR_H_R24_FLUX_CGS_CORR_FULLERR  : error from sky noise, continuum
+    CSGR_H_TOT_FLUX_CGS_CORR_FULLERR    subtraction and stellar absorption
+    CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG: 3 * FULLERR if status is limit, or NaN
+    CSGR_H_R24_STATUS : detected (above 3 sigma), limit, no_r24 (no R24, so no
+                        R24 flux or limit) or no_error (an input is missing)
+    CSGR_H30R24_DETECTED : above 3 sigma inside 0.3 * R24. False does not mean
+                           that there is no central Halpha.
+    """
+    def full_error(radius, r_flux):
+        return dust * np.hypot(
+            _aperture_sky_noise(tab, radius),
+            np.hypot(CONTINUUM_EW_ERR, ABSORPTION_EW_ERR) * r_flux * per_ew,
+        )
+
+    r24 = _floats(tab, "R24_ARCSEC")
+    error = full_error(r24, _floats(tab, "R24_FLUX_CGS"))
+    # a galaxy without a flux has no significant Halpha, so it is a limit
+    detected = _floats(tab, "CSGR_H_R24_FLUX_CGS_CORR") > UPPER_LIMIT_NSIGMA * error
+    status = np.where(detected, "detected", "limit")
+    status[~np.isfinite(error)] = "no_error"
+    status[~np.isfinite(r24)] = "no_r24"
+    tab["CSGR_H_R24_FLUX_CGS_CORR_FULLERR"] = error
+    tab["CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG"] = np.where(
+        status == "limit", UPPER_LIMIT_NSIGMA * error, np.nan)
+    tab["CSGR_H_R24_STATUS"] = status
+
+    radius = _floats(tab, "CSGR_H_MAXDET_ARCSEC")
+    tab["CSGR_H_TOT_FLUX_CGS_CORR_FULLERR"] = full_error(radius, _r_flux_within(tab, radius))
+
+    r_flux = _floats(tab, "R30R24_FLUX_CGS")
+    flux = (_floats(tab, "CSGR_H30R24_FLUX_CGS") + absorption * r_flux * per_ew) * dust
+    tab["CSGR_H30R24_DETECTED"] = flux > UPPER_LIMIT_NSIGMA * full_error(0.3 * r24, r_flux)
+
+
 def add_fully_corrected_fluxes(tab, legacy_file=LEGACY_FILE):
     """
     Add Halpha fluxes corrected for stellar absorption and Milky Way dust.
@@ -148,6 +214,7 @@ def add_fully_corrected_fluxes(tab, legacy_file=LEGACY_FILE):
     The continuum is the r-band flux density in the same aperture, moved to
     Halpha with the g-r color. flux_CORR is total Halpha + [NII]. Errors include
     ABSORPTION_EW_ERR. Galaxies that are not in the Legacy table get NaN.
+    _add_upper_limits describes the CS-gr upper limits.
     """
     if "MW_EXTINCTION_FACTOR" in tab.colnames:
         return tab
@@ -202,4 +269,6 @@ def add_fully_corrected_fluxes(tab, legacy_file=LEGACY_FILE):
                 )
             if f"{col}_UPLIM" in tab.colnames:
                 tab[f"{col}_CORR_UPLIM"] = (_floats(tab, f"{col}_UPLIM") + added) * dust
+    if "CSGR_SKYSTD_PHYS" in tab.colnames:
+        _add_upper_limits(tab, per_ew, absorption, dust)
     return tab

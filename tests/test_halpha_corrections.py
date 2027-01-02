@@ -97,3 +97,42 @@ def test_total_flux_without_r24(legacy):
     tab = add_fully_corrected_fluxes(tab, legacy)
     assert np.isnan(tab["H_R24_FLUX_CGS_CORR"][0])
     assert tab["H_TOT_FLUX_CGS_CORR"][0] > tab["H_TOT_FLUX_CGS"][0]
+
+
+def add_csgr(tab):
+    n = len(tab)
+    for col, value in {
+        "PIXSCALE": 0.5, "ELL0_BA": 1 / np.pi, "CSGR_SKYSTD_PHYS": 0.02,
+        "FILTER_CORRECTION": 1.1, "CONT_OVERSUB": 1.0, "R30R24_FLUX_CGS": 280.0,
+        "CSGR_H_MAXDET_ARCSEC": 10.0, "CSGR_H_TOT_FLUX_CGS": 10.0,
+    }.items():
+        tab[col] = np.full(n, value)
+    tab["CSGR_H_R24_FLUX_CGS"] = [100.0, 1.0, 100.0]
+    tab["CSGR_H30R24_FLUX_CGS"] = [50.0, 50.0, 50.0]
+    return tab
+
+
+def test_upper_limits(legacy):
+    tab = add_fully_corrected_fluxes(add_csgr(make_table()), legacy)
+    assert list(tab["CSGR_H_R24_STATUS"]) == ["detected", "limit", "no_error"]
+    assert list(tab["CSGR_H30R24_DETECTED"]) == [True, True, False]
+
+    dust = 0.9 ** -0.967
+    shift = 10 ** (0.4 * 0.0524)
+    sky = 0.02 * 0.5 * 10 * 1.1 * np.hypot(1.3, 0.065 * 10)
+    error = dust * np.sqrt(sky ** 2 + (2.3 ** 2 + 0.5 ** 2) * shift ** 2)
+    assert tab["CSGR_H_R24_FLUX_CGS_CORR_FULLERR"][0] == pytest.approx(error, rel=1e-3)
+    limit = tab["CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG"]
+    assert limit[1] == pytest.approx(3 * tab["CSGR_H_R24_FLUX_CGS_CORR_FULLERR"][1])
+    assert np.isnan(limit[0]) and np.isnan(limit[2])
+
+
+def test_upper_limit_without_flux_or_r24(legacy):
+    tab = add_csgr(make_table())
+    tab["CSGR_H_R24_FLUX_CGS"][0] = np.nan
+    tab["R24_ARCSEC"][1] = tab["R24_FLUX_CGS"][1] = np.nan
+    tab = add_fully_corrected_fluxes(tab, legacy)
+    assert list(tab["CSGR_H_R24_STATUS"]) == ["limit", "no_r24", "no_error"]
+    limit = tab["CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG"]
+    assert limit[0] > 0 and np.isnan(limit[1])
+    assert tab["CSGR_H_TOT_FLUX_CGS_CORR_FULLERR"][1] > 0

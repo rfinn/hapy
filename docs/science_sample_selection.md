@@ -56,6 +56,31 @@
 - Magnitudes, sizes, morphology and other Halpha fluxes do not have the last two
   corrections. SFR maps have the Milky Way dust correction but not absorption.
 
+# Halpha upper limits
+
+These columns use CS-gr inside R24, with the same corrections as `_CORR`.
+
+| Column | Meaning |
+|---|---|
+| `CSGR_H_R24_STATUS` | `detected` (at least 3 sigma), `limit`, `no_r24` or `no_error` |
+| `CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG` | the 3-sigma limit; NaN unless the status is `limit` |
+| `CSGR_H_R24_FLUX_CGS_CORR_FULLERR` | full error for the R24 flux |
+| `CSGR_H_TOT_FLUX_CGS_CORR_FULLERR` | full error for the total flux |
+| `CSGR_H30R24_DETECTED` | at least 3 sigma inside 0.3 x R24 |
+
+- The full error combines sky noise, 2.3 Angstroms of continuum subtraction error
+  and 0.5 Angstroms of absorption error. `_CORR_ERR` leaves out the continuum
+  error and is about 4 times smaller.
+- The sky noise is `CSGR_SKYSTD_PHYS`, scaled up for correlated noise and an
+  uneven background.
+- A limit is for the total flux inside R24. It does not mean there is no Halpha:
+  some of these galaxies have central emission in SDSS. When
+  `CSGR_H30R24_DETECTED` is True, central Halpha is detected. False does not rule
+  it out, because the flag misses about half of the SDSS cases above 10 Angstroms.
+- `no_r24` galaxies have no R24 flux and no limit. Most are large, bright
+  galaxies. Use their total flux and its full error.
+- `no_error` means that an input such as the Milky Way dust value is missing.
+
 # Saturated pixels
 
 `get_cutouts` keeps the real values of saturated pixels in the R, Ha and CS-ZP
