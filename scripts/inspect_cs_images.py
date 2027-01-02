@@ -36,6 +36,7 @@ from astropy.io import fits
 from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
 from hapy.utils.distances import VBEST_FILE
+from hapy.utils.halpha_corrections import LEGACY_FILE, add_fully_corrected_fluxes
 from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
@@ -1181,6 +1182,11 @@ def main():
         default=str(VBEST_FILE),
         help="Table with Vbest, used for galaxy distances (see make_vbest_table.py).",
     )
+    p_table.add_argument(
+        "--legacy",
+        default=str(LEGACY_FILE),
+        help="Legacy DR9 table with MW_TRANSMISSION_R and g-r, used for *_FLUX_CGS_CORR.",
+    )
     # p_table.add_argument(
     #     "--scheme",
     #     choices=["virgo", "agc"],
@@ -1238,6 +1244,7 @@ def main():
 
         # correct the Halpha fluxes before scoring the duplicates
         tab = apply_filter_corrections(tab, args.environment)
+        tab = add_fully_corrected_fluxes(tab, args.legacy)
 
         norms = {
             "R_FWHM_PSF": finite_median(tab, "R_FWHM_PSF"),

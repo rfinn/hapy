@@ -1162,8 +1162,9 @@ def correct_saturated_limits(tab):
             values = safe_float_array(tab, limit).copy()
             values[~has_core | (values < safe_float_array(tab, col))] = np.nan
             tab[limit] = values
-            if f"{limit}_UNCORR" in tab.colnames:
-                tab[f"{limit}_UNCORR"][np.isnan(values)] = np.nan
+            for other in [f"{limit}_UNCORR", f"{col}_CORR_UPLIM"]:
+                if other in tab.colnames:
+                    tab[other][np.isnan(values)] = np.nan
 
     return tab
 

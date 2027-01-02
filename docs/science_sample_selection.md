@@ -35,6 +35,27 @@
   `NSATPIX_CORE_R` is 5 or more. Saturated cores affect total Halpha flux, sizes, Gini and M20. For
   work on the disk only, use `HCLEAN`, which keeps these galaxies.
 
+# Halpha flux columns
+
+`inspect_cs_images.py make-table` writes three versions of `H_R24_FLUX_CGS`,
+`H_TOT_FLUX_CGS` and the matching `CSGR_` columns:
+
+| Column | Includes |
+|---|---|
+| `*_FLUX_CGS_UNCORR` | no corrections |
+| `*_FLUX_CGS` | filter transmission, [NII] lost by the filter, and Halpha light in the r band |
+| `*_FLUX_CGS_CORR` | all of those, plus stellar Halpha absorption and Milky Way dust |
+
+- All three contain [NII]. Divide the last two by `1 + NII_HA_RATIO` for Halpha alone.
+- None is corrected for dust inside the galaxy.
+- `HA_ABS_EW` is the stellar absorption in Angstroms. `HA_ABS_SOURCE` is `sdss`
+  (measured in the SDSS fiber), `g-r` (estimated from color) or `typical` (2.3).
+- `MW_EXTINCTION_FACTOR` comes from `MW_TRANSMISSION_R` in `vf_v2_legacy_dr9.fits`.
+- Below an EW of about 5 Angstroms, `_CORR` is mostly the absorption correction.
+  `_CORR_ERR` allows 0.5 Angstroms for its uncertainty.
+- Magnitudes, sizes, morphology and other Halpha fluxes do not have the last two
+  corrections. SFR maps do not either.
+
 # Saturated pixels
 
 `get_cutouts` keeps the real values of saturated pixels in the R, Ha and CS-ZP
