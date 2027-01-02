@@ -60,6 +60,14 @@ def copy_image2_fields_to_row(e, row, prefix):
             row[f"{prefix}_{outk}"] = sv
 
 
+# Limits for the HAPY morphology, used for both CS-ZP and CS-gr. The floors are sky
+# noise in erg/s/cm2/arcsec2. They give images of different depth the same surface
+# brightness limit, unless the image is noisier than the floor.
+HAPY_MORPH_LIMITS = dict(
+    nsigma=3, RSKY_SIGMA_FLOOR_SB=4e-16, HSKY_SIGMA_FLOOR_SB=5e-17
+)
+
+
 def copy_hapy_cs_fields_to_row(e, row, prefix, pixscale):
     fields = [
         ("HAPY_NPIX", "H_HAPY_NPIX"),
@@ -2690,7 +2698,7 @@ def main():
     t0 = time.perf_counter()
 
     # could pass in conversions from ADU to cgs
-    e.run_hapy_morphology(nsigma=3, RSKY_SIGMA_FLOOR_SB=4e-16, HSKY_SIGMA_FLOOR_SB=5e-17)
+    e.run_hapy_morphology(**HAPY_MORPH_LIMITS)
 
 
     print(f"DEBUG: ASYM {e.R_HAPY_ASYM}, center={e.R_HAPY_ASYM_CENTER}")
@@ -2913,7 +2921,7 @@ def main():
 
             copy_image2_fields_to_row(e_gr, row, "CSGR")
 
-            e_gr.run_hapy_morphology()
+            e_gr.run_hapy_morphology(**HAPY_MORPH_LIMITS)
             copy_hapy_cs_fields_to_row(e_gr, row, "CSGR", pixscale=pixscale)
 
             if valid_file(e_gr.photfile) and valid_file(e_gr.photfile2):

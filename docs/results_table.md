@@ -478,6 +478,8 @@ These are the custom HAPY morphology measurements and associated diagnostics.
 
 ### `H_GINI_THRESHOLD`
 - **Meaning:** Hα threshold used in custom Gini workflow
+- This is 3 times the larger of the image's own sky noise and a common floor of 5e-17 erg/s/cm²/arcsec² (4e-16 for the r-band limit), so images of different depth have the same surface brightness limit. CS-ZP and CS-gr use the same floors.
+- **Tables up to `merged_results_virgo_20270102.fits`:** the CS-ZP limit was converted with the r-band flux scale, so it was about 0.1σ for INT, and CS-gr had no floors. Don't compare `H_HAPY_*` or `CSGR_HAPY_*` values between telescopes in them.
 
 ## Morphology values
 

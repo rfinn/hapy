@@ -625,7 +625,7 @@ class EllipsePhotometry():
         if self.psf is not None:
             self.psf_data = fits.getdata(self.psf)
         if self.psf_ha is not None:
-            self.hpsf_data = fits.getdata(self.psf)            
+            self.hpsf_data = fits.getdata(self.psf_ha)
         # the mask should identify all pixels in the cutout image that are not
         # associated with the target galaxy
         # these will be ignored when defining the shape of the ellipse and when measuring the photometry
@@ -1621,9 +1621,8 @@ class EllipsePhotometry():
             h_sigma_sky_cgs = getattr(self, "im2_skynoise", None)
         
             if (HSKY_SIGMA_FLOOR_SB is not None) and (h_sigma_sky_cgs is not None):
-                #r_sky_noise_sb = r_sigma_sky_cgs * self.uconversion1 / self.pixel_scale**2
                 h_sigma_used_sb = max(h_sigma_sky_cgs, HSKY_SIGMA_FLOOR_SB)
-                sigma_sky = h_sigma_used_sb * self.pixel_scale**2 / self.uconversion1
+                sigma_sky = h_sigma_used_sb * self.pixel_scale**2 / self.uconversion2
             else:
                 sigma_sky = getattr(self, "sky_noise2", None)
                 if sigma_sky is None:
