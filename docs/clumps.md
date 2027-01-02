@@ -234,6 +234,8 @@ The column names combine an image and a label. With `FS` as the example:
 
 For 0.4 kpc these are `RCL_400PC_`, `HCL_400PC_`, `HCL_400PC_SUB_` and so on. Every step below is the same for all three.
 
+**These columns are in a separate table**, because FITS tables hold at most 999 columns. `merge_results` writes them to `merged_results_X_clumps.fits`, next to `merged_results_X.fits` and with the same rows in the same order. `make_vfs_hapy_rowmatched.py` writes `vf_v2_hapy_clumps_vX.fits`, with the same rows as `vf_v2_hapy_vX.fits`. To join them to a selection of rows, match on `TAG`. The native-seeing clump columns (`HCL_`, `CSGR_HCL_`) stay in the main table.
+
 1. Both images are smoothed to the chosen seeing. Every image is smoothed by at least 0.44 times that seeing, to lower the noise, so the result can be up to 10% broader than the target. `--clump-fixed-fwhm` sets the seeing for `FS`, where 0 skips it. `--clump-fixed-kpc` sets the physical sizes, and no value skips them. The distances come from `vf_v2_environment_vbest.fits`, in the folder given by `--tabledir`, and the one used is in `CLUMP_DISTANCE_MPC`.
 2. The footprint is the r-band light above 1.2e-15 erg/s/cm²/arcsec² that connects to the galaxy center.
 3. For the r and `SUB_` clumps, the smooth light is subtracted. It is the image smoothed by a further 3 times the chosen seeing (6.75 arcsec for `FS`). Without this, the whole galaxy is one r clump. `--clump-keep-smooth-light` turns the subtraction off.

@@ -7,7 +7,10 @@ RUN COMMAND:
 python ~/github/hapy/scripts/make_vfs_hapy_rowmatched.py merged_results_virgo_20260514_with_best_duplicate.fits
 
 OUTPUT:
-merged_results_virgo_20260514_with_best_duplicate_vfs_rowmatched.fits
+vf_v2_hapy_v20260514_<today>.fits
+
+If merged_results_virgo_20260514_clumps.fits is in the same folder, this also writes
+vf_v2_hapy_clumps_v20260514_<today>.fits, with the same rows in the same order.
 
 """
 
@@ -15,7 +18,8 @@ import argparse
 import re
 import numpy as np
 from pathlib import Path
-from astropy.table import Table
+from astropy.table import MaskedColumn, Table
+from hapy.scripts.merge_results import clump_table_path
 from hapy.utils.results_table import prepare_analysis_table
 
 def safe_str(x):
@@ -117,6 +121,46 @@ def make_vfs_hapy_rowmatched(tab, n_vfs=6780, all_vfids=None):
     return outtab
 
 
+def match_clumps(outtab, clumps):
+    """
+    Match the fixed-seeing clump table to the rows of the row-matched table.
+
+    Each row has the clumps of the observation in outtab["TAG"]. Galaxies with
+    no HAPY data have empty cells, and False in the true/false columns.
+    """
+    clump_tags = [str(tag).strip() for tag in clumps["TAG"]]
+    if len(set(clump_tags)) != len(clump_tags):
+        raise ValueError("The clump table has repeated TAG values.")
+    row_of = {tag: i for i, tag in enumerate(clump_tags)}
+
+    tags = np.ma.filled(outtab["TAG"], "")
+    tags = [str(tag).strip() for tag in tags]
+    unmatched = [tag for tag in tags if tag and tag not in row_of]
+    if unmatched:
+        raise ValueError(
+            f"{len(unmatched)} observations are not in the clump table, such as "
+            f"{unmatched[0]}. Is it from the same merge?"
+        )
+    empty = np.array([tag not in row_of for tag in tags])
+    index = np.array([row_of.get(tag, 0) for tag in tags])
+
+    matched = Table({
+        "VFID": outtab["VFID"],
+        "HAPY_HAS_OBS": outtab["HAPY_HAS_OBS"],
+        "TAG": tags,
+    })
+    for col in clumps.colnames:
+        if col in matched.colnames:
+            continue
+        values = np.ma.masked_array(clumps[col])[index]
+        values[empty] = np.ma.masked
+        if values.dtype.kind == "b":
+            matched[col] = values.filled(False)
+        else:
+            matched[col] = MaskedColumn(values)
+    return matched
+
+
 def get_merge_date(stem):
     """
     Return the date (YYYYMMDD) in a merged table name, such as
@@ -182,8 +226,10 @@ def main():
     if args.outfile is None:
         merge_date = get_merge_date(infile.stem)
         outfile = infile.parent / f"vf_v2_hapy_v{merge_date}_{today}.fits"
+        clump_outfile = infile.parent / f"vf_v2_hapy_clumps_v{merge_date}_{today}.fits"
     else:
         outfile = Path(args.outfile)
+        clump_outfile = clump_table_path(outfile)
 
     outtab.write(outfile, overwrite=True)
 
@@ -191,6 +237,15 @@ def main():
     print(f"  {outfile}")
     print(f"Rows: {len(outtab)}")
     print(f"HAPY detections: {np.sum(outtab['HAPY_HAS_OBS'])}")
+
+    merged_stem = infile.stem.removesuffix("_with_best_duplicate")
+    clump_file = clump_table_path(infile.with_name(merged_stem + infile.suffix))
+    if clump_file.exists():
+        match_clumps(outtab, Table.read(clump_file)).write(clump_outfile, overwrite=True)
+        print(f"Wrote row-matched fixed-seeing clump table:")
+        print(f"  {clump_outfile}")
+    else:
+        print(f"No fixed-seeing clump table: {clump_file} was not found.")
 
 
 if __name__ == "__main__":

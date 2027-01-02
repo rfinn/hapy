@@ -14,11 +14,13 @@ Designed for Virgo / AGC survey structure:
 
 Output:
     merged_results.fits (binary FITS table)
+    merged_results_clumps.fits (clumps at a fixed seeing or physical size, same rows)
 
 Author: Rose Finn
 """
 import numpy as np
 import argparse
+import re
 from pathlib import Path
 from astropy.table import Table, vstack, Column
 import sys
@@ -41,6 +43,34 @@ STRING_COLS = [
     "PHOTFILE",
     "PHOTFILE2",
 ]
+
+
+# Clumps at a fixed seeing (FS) or a fixed physical size (300PC, 400PC, ...).
+# FITS tables hold at most 999 columns, so these go in a table of their own.
+FIXED_CLUMP_COLUMN = re.compile(r"(CSGR_HCL|HCL|RCL)_(FS|\d+PC)_")
+
+
+def split_fixed_clumps(tab):
+    """
+    Return the table without the fixed-seeing clump columns, and those columns.
+
+    The second table has the same rows in the same order, with TAG and VFID.
+    It is None if there are no such columns.
+    """
+    clump_cols = [c for c in tab.colnames if FIXED_CLUMP_COLUMN.match(c)]
+    if not clump_cols:
+        return tab, None
+
+    ids = [c for c in ["TAG", "VFID"] if c in tab.colnames]
+    clumps = tab[ids + clump_cols]
+    main_table = tab[[c for c in tab.colnames if c not in set(clump_cols)]]
+    return main_table, clumps
+
+
+def clump_table_path(output):
+    """merged_results_X.fits -> merged_results_X_clumps.fits"""
+    output = Path(output)
+    return output.with_name(f"{output.stem}_clumps{output.suffix}")
 
 
 def default_for_dtype(dtype):
@@ -437,8 +467,15 @@ def merge_tables(files, output, mode, review_csv=None):
     # Convert known numeric metadata columns that may contain None/string/NaN.
     merged = coerce_object_columns_for_fits(merged)
 
+    merged, clumps = split_fixed_clumps(merged)
+
     print(f"Writing merged table → {output}")
     merged.write(output, format="fits", overwrite=True)
+
+    if clumps is not None:
+        clump_output = clump_table_path(output)
+        print(f"Writing fixed-seeing clump table ({len(clumps.colnames)} columns) → {clump_output}")
+        clumps.write(clump_output, format="fits", overwrite=True)
 
     print("Done.")
     print(f"Final table rows: {len(merged)}")

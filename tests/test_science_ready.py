@@ -134,6 +134,27 @@ def test_nobs_counts_duplicates(tmp_path, monkeypatch):
     assert list(Table.read(outfile)["HAPY_NOBS"]) == [0, 2, 1, 0]
 
 
+def test_clumps_are_matched_by_tag(tmp_path):
+    mod = load_rowmatched()
+    outtab = mod.make_vfs_hapy_rowmatched(
+        Table({"VFID": ["VFID0002", "VFID0000"], "TAG": ["c", "a"]}), n_vfs=3
+    )
+    clumps = Table({
+        "TAG": ["a", "b", "c"], "VFID": ["VFID0000", "VFID0000", "VFID0002"],
+        "RCL_FS_NCLUMP": [1, 2, 3], "RCL_FS_OK": [True, True, True],
+        "RCL_FS_FLUX": [0.1, 0.2, 0.3],
+    })
+    outfile = tmp_path / "clumps.fits"
+    mod.match_clumps(outtab, clumps).write(outfile)
+    out = Table.read(outfile)
+    assert list(out["VFID"]) == ["VFID0000", "VFID0001", "VFID0002"]
+    assert list(out["RCL_FS_NCLUMP"][[0, 2]]) == [1, 3]
+    assert np.ma.is_masked(out["RCL_FS_NCLUMP"][1])
+    assert list(out["RCL_FS_OK"]) == [True, False, True]
+    with pytest.raises(ValueError, match="same merge"):
+        mod.match_clumps(outtab, clumps[:2])
+
+
 def test_merge_date_works_for_any_year():
     get_merge_date = load_rowmatched().get_merge_date
     for date in ["20260628", "20261231", "20270105"]:
