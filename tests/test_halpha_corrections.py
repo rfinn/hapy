@@ -103,7 +103,7 @@ def add_csgr(tab):
     n = len(tab)
     for col, value in {
         "PIXSCALE": 0.5, "ELL0_BA": 1 / np.pi, "CSGR_SKYSTD_PHYS": 0.02,
-        "FILTER_CORRECTION": 1.1, "CONT_OVERSUB": 1.0, "R30R24_FLUX_CGS": 280.0,
+        "FILTER_CORRECTION": 1.1, "FILTER_CORRECTION_FRACERR": 0.1, "CONT_OVERSUB": 1.0, "R30R24_FLUX_CGS": 280.0,
         "CSGR_H_MAXDET_ARCSEC": 10.0, "CSGR_H_TOT_FLUX_CGS": 10.0,
     }.items():
         tab[col] = np.full(n, value)
@@ -120,7 +120,8 @@ def test_upper_limits(legacy):
     dust = 0.9 ** -0.967
     shift = 10 ** (0.4 * 0.0524)
     sky = 0.02 * 0.5 * 10 * 1.1 * np.hypot(1.3, 0.065 * 10)
-    error = dust * np.sqrt(sky ** 2 + (2.3 ** 2 + 0.5 ** 2) * shift ** 2)
+    error = dust * np.sqrt(
+        sky ** 2 + ((2.3 * 1.1) ** 2 + 0.5 ** 2) * shift ** 2 + (0.1 * 100) ** 2)
     assert tab["CSGR_H_R24_FLUX_CGS_CORR_FULLERR"][0] == pytest.approx(error, rel=1e-3)
     limit = tab["CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG"]
     assert limit[1] == pytest.approx(3 * tab["CSGR_H_R24_FLUX_CGS_CORR_FULLERR"][1])

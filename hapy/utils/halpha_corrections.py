@@ -31,7 +31,8 @@ TYPICAL_ABSORPTION_EW = 2.3
 ABSORPTION_EW_ERR = 0.5
 
 # Continuum subtraction error in Angstroms, from the scatter between duplicate
-# CS-gr observations with weak Halpha (19 pairs, after removing the sky noise)
+# CS-gr observations with weak Halpha (19 pairs, after removing the sky noise).
+# The filter correction multiplies it, because the continuum is subtracted first.
 CONTINUUM_EW_ERR = 2.3
 
 # Sky noise in an aperture, relative to sqrt(npix) times the noise per pixel:
@@ -163,21 +164,27 @@ def _add_upper_limits(tab, per_ew, absorption, dust):
     Add full errors, upper limits and detection flags for the CS-gr fluxes.
 
     CSGR_H_R24_FLUX_CGS_CORR_FULLERR  : error from sky noise, continuum
-    CSGR_H_TOT_FLUX_CGS_CORR_FULLERR    subtraction and stellar absorption
+    CSGR_H_TOT_FLUX_CGS_CORR_FULLERR    subtraction, stellar absorption and the
+                                        filter shift
     CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG: 3 * FULLERR if status is limit, or NaN
     CSGR_H_R24_STATUS : detected (above 3 sigma), limit, no_r24 (no R24, so no
                         R24 flux or limit) or no_error (an input is missing)
     CSGR_H30R24_DETECTED : above 3 sigma inside 0.3 * R24. False does not mean
                            that there is no central Halpha.
     """
-    def full_error(radius, r_flux):
-        return dust * np.hypot(
-            _aperture_sky_noise(tab, radius),
-            np.hypot(CONTINUUM_EW_ERR, ABSORPTION_EW_ERR) * r_flux * per_ew,
+    continuum_ew_err = CONTINUUM_EW_ERR * _floats(tab, "FILTER_CORRECTION")
+
+    def full_error(radius, r_flux, flux_col):
+        # the filter error scales with the flux, and is 0 if none was measured
+        flux = np.nan_to_num(_floats(tab, flux_col))
+        return dust * np.sqrt(
+            _aperture_sky_noise(tab, radius) ** 2
+            + (continuum_ew_err ** 2 + ABSORPTION_EW_ERR ** 2) * (r_flux * per_ew) ** 2
+            + (_floats(tab, "FILTER_CORRECTION_FRACERR") * flux) ** 2
         )
 
     r24 = _floats(tab, "R24_ARCSEC")
-    error = full_error(r24, _floats(tab, "R24_FLUX_CGS"))
+    error = full_error(r24, _floats(tab, "R24_FLUX_CGS"), "CSGR_H_R24_FLUX_CGS")
     # a galaxy without a flux has no significant Halpha, so it is a limit
     detected = _floats(tab, "CSGR_H_R24_FLUX_CGS_CORR") > UPPER_LIMIT_NSIGMA * error
     status = np.where(detected, "detected", "limit")
@@ -189,11 +196,13 @@ def _add_upper_limits(tab, per_ew, absorption, dust):
     tab["CSGR_H_R24_STATUS"] = status
 
     radius = _floats(tab, "CSGR_H_MAXDET_ARCSEC")
-    tab["CSGR_H_TOT_FLUX_CGS_CORR_FULLERR"] = full_error(radius, _r_flux_within(tab, radius))
+    tab["CSGR_H_TOT_FLUX_CGS_CORR_FULLERR"] = full_error(
+        radius, _r_flux_within(tab, radius), "CSGR_H_TOT_FLUX_CGS")
 
     r_flux = _floats(tab, "R30R24_FLUX_CGS")
     flux = (_floats(tab, "CSGR_H30R24_FLUX_CGS") + absorption * r_flux * per_ew) * dust
-    tab["CSGR_H30R24_DETECTED"] = flux > UPPER_LIMIT_NSIGMA * full_error(0.3 * r24, r_flux)
+    tab["CSGR_H30R24_DETECTED"] = flux > UPPER_LIMIT_NSIGMA * full_error(
+        0.3 * r24, r_flux, "CSGR_H30R24_FLUX_CGS")
 
 
 def add_fully_corrected_fluxes(tab, legacy_file=LEGACY_FILE):

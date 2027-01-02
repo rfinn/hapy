@@ -69,8 +69,13 @@ These columns use CS-gr inside R24, with the same corrections as `_CORR`.
 | `CSGR_H30R24_DETECTED` | at least 3 sigma inside 0.3 x R24 |
 
 - The full error combines sky noise, 2.3 Angstroms of continuum subtraction error
-  and 0.5 Angstroms of absorption error. `_CORR_ERR` leaves out the continuum
-  error and is about 4 times smaller.
+  (times `FILTER_CORRECTION`), 0.5 Angstroms of absorption error and the filter
+  shift error. `_CORR_ERR` leaves out the continuum and filter errors and is about
+  4 times smaller.
+- `FILTER_CORRECTION_FRACERR` is the fractional flux error from the filter shift,
+  which is uncertain by 2 Angstroms for INT and HDI and 4 for BOK and MOS. It is
+  about 13% for INT galaxies with `FILTER_CORRECTION` above 1.2. Those galaxies
+  still scatter more between duplicates than the full errors predict.
 - The sky noise is `CSGR_SKYSTD_PHYS`, scaled up for correlated noise and an
   uneven background.
 - A limit is for the total flux inside R24. It does not mean there is no Halpha:

@@ -71,6 +71,16 @@ filter_shift = {
     'HDI-Ha+4nm.fits': 5.0,
 }
 
+# Uncertainty in filter_shift (Angstrom). INT, BOK and MOS cover the range that
+# the SDSS comparisons above allow. HDI is a guess.
+filter_shift_err = {
+    'WFC-Ha-197.fits': 2.0,
+    'WFC-Ha-227.fits': 2.0,
+    '90prime-Ha+4nm.fits': 4.0,
+    'MOS-Ha+4nm.fits': 4.0,
+    'HDI-Ha+4nm.fits': 2.0,
+}
+
 
 def smooth_for_beam(wave, trans, mean_shift):
     """
@@ -179,13 +189,15 @@ def get_filter_wavelength_info(filter_name):
     return filter_wavelengths[filter_name]
 
 class FilterTrace():
-    def __init__(self,hafilter,filterpath=None,instrument=None,mintrans=10.):
+    def __init__(self,hafilter,filterpath=None,instrument=None,mintrans=10.,shift_offset=0.):
         '''
         hafilter can be 4, 8, 12, 16, inthalpha, or intha6657
 
         filter path should point to filter_trace subdirectory of github/halphagui
 
         mintrans is the minimum transmission to use for selecting galaxies
+
+        shift_offset (Angstrom) is added to the filter_shift value, to test its uncertainty
         '''
         # read in filter trace
         # assume github directory is off main dir
@@ -195,6 +207,7 @@ class FilterTrace():
         else:
             self.filterpath = filterpath
         self.instrument = instrument
+        self.shift_offset = shift_offset
 
         self.read_filter()
         self.get_filter_properties()
@@ -225,7 +238,7 @@ class FilterTrace():
             self.trans = ftab['transmission']
             name = os.path.basename(self.halpha_filtername)
             if name in filter_shift:
-                self.trans = smooth_for_beam(self.wave, self.trans, filter_shift[name])
+                self.trans = smooth_for_beam(self.wave, self.trans, filter_shift[name] + self.shift_offset)
         
             
     def read_filter_old(self):

@@ -1257,6 +1257,9 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
     DISTANCE_MPC and DISTANCE_SOURCE hold the distance behind that luminosity
     (see get_distances).
 
+    FILTER_CORRECTION_FRACERR is the fractional error in the product of those two
+    corrections, from the uncertainty in the filter shift (filter_shift_err).
+
     CONT_OVERSUB is a constant for each filter pair. It restores the Halpha
     light that is subtracted with the continuum, because the r-band image also
     contains the line.
@@ -1279,11 +1282,12 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
         return tab
 
     from hapy.hatools.filter_properties import get_continuum_oversubtraction
-    from hapy.hatools.filter_transmission import FilterTrace, filter_shift
+    from hapy.hatools.filter_transmission import FilterTrace, filter_shift, filter_shift_err
 
     applied = safe_float_array(tab, "FILTER_CORRECTION")
     correction = applied.copy()
     nii_correction = np.ones(len(tab))
+    fractional_err = np.zeros(len(tab))
     names = np.array([str(x).strip() for x in tab["HFILTER_FILENAME"]])
     velocity = safe_float_array(tab, "VR")
     distance, distance_source = get_distances(tab, environment_file)
@@ -1293,14 +1297,23 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
         rows = np.where((names == name) & np.isfinite(applied))[0]
         if len(rows) == 0:
             continue
-        trace = FilterTrace(
-            str(tab["HFILTER"][rows[0]]).strip(),
-            instrument=str(tab["TELESCOPE"][rows[0]]).strip(),
-        )
         redshift = velocity[rows] / 3.0e5  # same c as the cutout stage
-        # get_trans_correction needs more than one value
-        correction[rows] = trace.get_trans_correction(np.append(redshift, redshift[0]))[:-1]
-        nii_correction[rows] = get_nii_filter_correction(trace, redshift, nii_ha[rows])
+
+        def get_corrections(shift_offset=0.0):
+            trace = FilterTrace(
+                str(tab["HFILTER"][rows[0]]).strip(),
+                instrument=str(tab["TELESCOPE"][rows[0]]).strip(),
+                shift_offset=shift_offset,
+            )
+            # get_trans_correction needs more than one value
+            halpha = trace.get_trans_correction(np.append(redshift, redshift[0]))[:-1]
+            return halpha, get_nii_filter_correction(trace, redshift, nii_ha[rows])
+
+        correction[rows], nii_correction[rows] = get_corrections()
+        low, high = [
+            np.prod(get_corrections(sign * filter_shift_err[name]), axis=0) for sign in (-1, 1)
+        ]
+        fractional_err[rows] = np.abs(high - low) / 2 / (correction[rows] * nii_correction[rows])
 
     tab["FILTER_CORRECTION"] = correction
     tab["FILTER_CORRECTION_CSGR"] = applied
@@ -1308,6 +1321,7 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
     tab["DISTANCE_SOURCE"] = distance_source
     tab["NII_HA_RATIO"] = nii_ha
     tab["NII_FILTER_CORRECTION"] = nii_correction
+    tab["FILTER_CORRECTION_FRACERR"] = fractional_err
     oversub = np.array([
         get_continuum_oversubtraction(str(r).strip(), h)
         for r, h in zip(tab["RFILTER_FILENAME"], names)
