@@ -208,11 +208,23 @@ These quantities use the clump centroids relative to the adopted galaxy center.
 | `HCL_PARAM_PEAK_BOX_SIZE` | Box size used for `find_peaks`                          |
 | `HCL_PARAM_PEAK_MIN_SEP`  | Minimum peak separation if used; `-1` means not set     |
 
-## Clumps at a fixed seeing
+## Clumps at a fixed seeing or a fixed physical size
 
 The columns above use each image at its own seeing, with a limit set by its own noise. They keep the full detail of each image, but the limit differs between images, so the clump numbers and fractions can differ a lot between repeat observations.
 
 `--clumps` therefore also measures clumps in a way that is the same for every image. These are in `hapy/ellipse/fixed_seeing.py`. Use them to compare galaxies, or Hα with r, and the native-seeing columns to study one galaxy in detail.
+
+There are three versions. They differ only in the seeing that the images are smoothed to:
+
+| Label | Seeing | Galaxies in the sample of 432 with Hα seeing this good |
+| --- | --- | --- |
+| `FS` | 2.25 arcsec in every galaxy | 91% |
+| `300PC` | 0.3 kpc at the distance of the galaxy | 77% |
+| `400PC` | 0.4 kpc at the distance of the galaxy | 93% |
+
+Use `300PC` or `400PC` to compare galaxies at different distances. **`FS` is fixed in arcsec, not in kpc.** Its seeing of 2.25 arcsec is about 180 pc at 16.5 Mpc and 360 pc at twice that distance, so more distant galaxies have fewer, more blended clumps, and its central aperture covers more of the galaxy.
+
+The column names combine an image and a label. With `FS` as the example:
 
 | Prefix | Clumps in |
 | --- | --- |
@@ -220,14 +232,14 @@ The columns above use each image at its own seeing, with a limit set by its own 
 | `HCL_FS_`, `CSGR_HCL_FS_` | Hα from CS-ZP and CS-gr |
 | `HCL_FS_SUB_`, `CSGR_HCL_FS_SUB_` | the same Hα images with the smooth light subtracted, as in r |
 
-1. Both images are smoothed to a seeing of 2.25 arcsec. About 90% of the science-ready galaxies have an Hα image this sharp or sharper. Change it with `--clump-fixed-fwhm`, where 0 skips these measurements. Every image is smoothed by at least 1.0 arcsec, to lower the noise.
+For 0.4 kpc these are `RCL_400PC_`, `HCL_400PC_`, `HCL_400PC_SUB_` and so on. Every step below is the same for all three.
+
+1. Both images are smoothed to the chosen seeing. Every image is smoothed by at least 0.44 times that seeing, to lower the noise, so the result can be up to 10% broader than the target. `--clump-fixed-fwhm` sets the seeing for `FS`, where 0 skips it. `--clump-fixed-kpc` sets the physical sizes, and no value skips them. The distances come from `vf_v2_environment_vbest.fits`, in the folder given by `--tabledir`, and the one used is in `CLUMP_DISTANCE_MPC`.
 2. The footprint is the r-band light above 1.2e-15 erg/s/cm²/arcsec² that connects to the galaxy center.
-3. For the r and `SUB_` clumps, the smooth light is the image smoothed by a further 6.75 arcsec (3 times the fixed seeing), and it is subtracted. Without this, the whole galaxy is one r clump. `--clump-keep-smooth-light` turns the subtraction off.
+3. For the r and `SUB_` clumps, the smooth light is subtracted. It is the image smoothed by a further 3 times the chosen seeing (6.75 arcsec for `FS`). Without this, the whole galaxy is one r clump. `--clump-keep-smooth-light` turns the subtraction off.
 4. Clumps cover at least one seeing disk and are above a fixed surface brightness, in erg/s/cm²/arcsec²: 8e-16 in r, 1.5e-16 in Hα, and 1e-16 in Hα with the smooth light subtracted.
 
 The CS-ZP limits include `FILTER_CORRECTION`. CS-gr images already include it. The later corrections made in the results table, such as the one for [NII], are not in the limits.
-
-**These measurements are fixed in arcsec, not in kpc.** The seeing of 2.25 arcsec is about 180 pc at 16.5 Mpc and 360 pc at twice that distance. More distant galaxies therefore have fewer, more blended clumps, and the central aperture covers more of the galaxy. Compare galaxies at similar distances, or allow for this effect.
 
 These columns have the same meaning as the `HCL_` columns with the same name:
 
@@ -236,7 +248,7 @@ These columns have the same meaning as the `HCL_` columns with the same name:
 - `FLUX_FRAC` is always divided by all the light in the footprint, before any subtraction. A smooth galaxy therefore has a low r value, with only its nucleus counted.
 - To compare how clumpy r and Hα are, use `RCL_FS_` with `HCL_FS_SUB_`. Both have the smooth light subtracted.
 - A galaxy with no clumps has `FLUX_SUM`, `FLUX_FRAC` and `AREA_FRAC` equal to 0.
-- The nuclear radius is 3.375 arcsec, which is 1.5 times the fixed seeing. The nucleus of most galaxies is an r clump, so subtract `NNUCLEAR` from `NCLUMP` to count the others.
+- The nuclear radius is 1.5 times the chosen seeing: 3.375 arcsec for `FS`, 0.45 kpc for `300PC` and 0.6 kpc for `400PC`. The nucleus of most galaxies is an r clump, so subtract `NNUCLEAR` from `NCLUMP` to count the others.
 
 Each set of clumps also has:
 
@@ -250,23 +262,23 @@ Each image (`RCL_FS_`, `HCL_FS_`, `CSGR_HCL_FS_`) also has:
 | Column | Meaning |
 | --- | --- |
 | `OK` | `True` if the measurement was made |
-| `FLAG` | Sum of: 1 = no footprint at the galaxy center, 2 = the seeing of this image is worse than the fixed seeing, 4 = its seeing is not known, 8 = the measurement failed, 16 = nearly edge-on (r only) |
-| `FWHM_ARCSEC` | The fixed seeing, in arcsec for every galaxy |
+| `FLAG` | Sum of: 1 = no footprint at the galaxy center, 2 = the seeing of this image is worse than the chosen seeing, 4 = its seeing is not known, 8 = the measurement failed, 16 = nearly edge-on (r only), 32 = `LIMIT_SNR` is below 3, 64 = `SUB_LIMIT_SNR` is below 3 (Hα only) |
+| `FWHM_ARCSEC` | The chosen seeing in arcsec. It is the same for every galaxy in `FS` only |
 | `FLUX_FOOTPRINT` | All the light in the footprint, in image units |
 | `FOOTPRINT_AREA_ARCSEC2` | Area of the footprint |
 | `SEGMAP` | Path to a FITS file with the footprint and the clump labels |
 | `RCL_FS_SMOOTH_SUBTRACTED` | `True` if the smooth light was subtracted in r |
-| `HCL_FS_APER_RADIUS_ARCSEC` | Radius of the central aperture, equal to the nuclear radius. It is 3.375 arcsec for every galaxy |
+| `HCL_FS_APER_RADIUS_ARCSEC` | Radius of the central aperture, equal to the nuclear radius |
 | `HCL_FS_APER_FRAC_R` | r light in the central aperture divided by the r light in the footprint |
 | `HCL_FS_APER_FRAC_H` | The same for Hα |
 
-With a flag of 2, the clumps are measured at the same limit, but neighbouring clumps are more blended.
+With a flag of 2, the clumps are measured at the same limit, but neighbouring clumps are more blended. With 32 or 64, the image is so noisy that many clumps can be noise. The noise is measured outside the galaxy, so it can be too high for a galaxy that fills its cutout.
 
 A flag of 16 means that the galaxy has an axis ratio (`ELLIP_BA`) below 0.35. Subtracting the smooth light leaves a thin disk behind, so the disk itself is counted as one or more r clumps. The same can happen in the `SUB_` Hα columns when Hα fills the disk. Spiral arms also count as r clumps in galaxies that are not edge-on.
 
 `HCL_FS_APER_FRAC_R` and `HCL_FS_APER_FRAC_H` compare how much of the light is in the center in the two bands. They use the same pixels in both bands and do not depend on finding clumps. They are NaN if more than 10% of the aperture is masked or saturated. The Hα value means little when Hα is not detected. `NUCLEAR_FLUX_FRAC` is different: it is the share of the *clump* flux that is in nuclear clumps.
 
-The saved files are `<tag>-fixed-seeing-clumps-segm.fits` and `<tag>-fixed-seeing-clumps.png` for CS-ZP, with `<tag>-csgr` for CS-gr and `<tag>-r` for r.
+The saved files are `<tag>-fixed-seeing-clumps-segm.fits` and `<tag>-fixed-seeing-clumps.png` for CS-ZP, with `<tag>-csgr` for CS-gr and `<tag>-r` for r. For the physical sizes, `<tag>` is followed by `-300pc` or `-400pc`.
 
 ## Interpretation notes
 

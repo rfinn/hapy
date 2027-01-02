@@ -36,6 +36,7 @@ from hapy.masktools.maskops import distance_to_nearest_mask, largest_mask_region
 from hapy.hatools.results import write_result_row_ecsv
 from hapy.geometry.adapters import pa_ccw_north_to_photutils_theta, photutils_theta_to_pa_ccw_north
 from hapy.utils.paths import astromatic_dir
+from hapy.utils.distances import get_scheme_distance
 from hapy.utils.results_table import MIN_SATURATED_CORE_PIXELS
 from hapy.hatools.utils import zp_scale_r_to_ha
 
@@ -85,10 +86,27 @@ def add_fixed_seeing_clumps(row, prefix, measure, *args, logger=None, **kwargs):
     row.update({prefix + name: value for name, value in columns.items()})
 
 
-def run_fixed_seeing_clumps(row, e, e_gr, config, output_dir, basename, logger=None):
+def physical_size_label(size_kpc):
+    """Column label for a physical size, such as 300PC for 0.3 kpc."""
+    return f"{round(size_kpc * 1000)}PC"
+
+
+def fixed_seeing_columns(label):
+    """Default values for the columns of one seeing. label is FS or a physical size."""
+    return {
+        f"{prefix}_{label}_{name}": value
+        for prefix, band in (("RCL", "R"), ("HCL", "H"), ("CSGR_HCL", "H"))
+        for name, value in fixed_seeing.empty_columns(band).items()
+    }
+
+
+def run_fixed_seeing_clumps(
+    row, e, e_gr, config, output_dir, basename, label="FS", logger=None
+):
     """
     Measure the r and Halpha clumps at a fixed seeing and add them to the row.
 
+    label goes in the column names and is FS, or the physical size.
     e holds the CS-ZP image and e_gr the CS-gr image, or None. CS-gr images already
     include the filter correction. CS-ZP images do not, so it goes in their scale.
     """
@@ -104,14 +122,14 @@ def run_fixed_seeing_clumps(row, e, e_gr, config, output_dir, basename, logger=N
         correction = 1.0
 
     add_fixed_seeing_clumps(
-        row, "RCL_FS_", fixed_seeing.measure_r_clumps,
+        row, f"RCL_{label}_", fixed_seeing.measure_r_clumps,
         e.image, e.uconversion1, seeing("R"), (e.xcenter, e.ycenter), e.pixel_scale,
         mask=e.boolmask, axis_ratio=row.get("ELLIP_BA", np.nan), config=config,
         output_dir=output_dir, basename=basename + "-r", logger=logger,
     )
-    images = [("HCL_FS_", e, e.uconversion2 * correction, basename)]
+    images = [(f"HCL_{label}_", e, e.uconversion2 * correction, basename)]
     if e_gr is not None:
-        images.append(("CSGR_HCL_FS_", e_gr, e_gr.uconversion2, basename + "-csgr"))
+        images.append((f"CSGR_HCL_{label}_", e_gr, e_gr.uconversion2, basename + "-csgr"))
     for prefix, ellipse, scale, name in images:
         add_fixed_seeing_clumps(
             row, prefix, fixed_seeing.measure_halpha_clumps,
@@ -1748,11 +1766,28 @@ def main():
         ),
     )
     g_clumps.add_argument(
+        "--clump-fixed-kpc",
+        type=float,
+        nargs="*",
+        default=[0.3, 0.4],
+        metavar="KPC",
+        help=(
+            "Also measure the clumps at a seeing that covers these physical sizes at "
+            "the distance of the galaxy. This needs the Vbest table. Give no value to "
+            "skip them. Default is 0.3 0.4."
+        ),
+    )
+    g_clumps.add_argument(
+        "--tabledir",
+        default=None,
+        help="Folder with the Virgo tables, for the distances that --clump-fixed-kpc uses.",
+    )
+    g_clumps.add_argument(
         "--clump-keep-smooth-light",
         action="store_true",
         help=(
             "Find the fixed-seeing r clumps without subtracting the smooth light of "
-            "the galaxy, and skip the HCL_FS_SUB_ columns."
+            "the galaxy, and skip the SUB_ columns."
         ),
     )
     g_clumps.add_argument(
@@ -2125,8 +2160,9 @@ def main():
     
     row = initialize_hapy_clumps(row, prefix="HCL_")
     row = initialize_hapy_clumps(row, prefix="CSGR_HCL_")    
-    for prefix, band in (("RCL_FS_", "R"), ("HCL_FS_", "H"), ("CSGR_HCL_FS_", "H")):
-        row.update({prefix + k: v for k, v in fixed_seeing.empty_columns(band).items()})
+    row["CLUMP_DISTANCE_MPC"] = np.nan
+    for label in ["FS", *map(physical_size_label, args.clump_fixed_kpc)]:
+        row.update(fixed_seeing_columns(label))
     
     
     from datetime import datetime
@@ -2234,6 +2270,15 @@ def main():
     # --- START OF PASTE
     # --- update row with other info from metadata.json
     scheme = (params.get("scheme") or "").lower()
+
+    # Look this up first, so a missing distance table stops the run at the start.
+    clump_distance = None
+    if args.clumps and args.clump_fixed_kpc:
+        clump_distance = get_scheme_distance(cutdir, scheme, args.tabledir)
+        if clump_distance is None:
+            logger.warning("No distance for scheme %r: skipping --clump-fixed-kpc", scheme)
+        else:
+            row["CLUMP_DISTANCE_MPC"] = clump_distance
 
     use_gaia = (not args.no_gaia) and (scheme != "archive")    
 
@@ -3112,15 +3157,24 @@ def main():
         
     # ---- R AND HALPHA CLUMPS AT A FIXED SEEING  ----------- #
 
-    if args.clumps and args.clump_fixed_fwhm > 0:
-        run_fixed_seeing_clumps(
-            row, e, e_gr if args.csgr and csgr_ok else None,
-            fixed_seeing.FixedSeeingConfig(
-                fwhm=args.clump_fixed_fwhm,
-                subtract_smooth_light=not args.clump_keep_smooth_light,
-            ),
-            output_dir=cutdir, basename=tag, logger=logger,
-        )
+    if args.clumps:
+        seeings = {}
+        if args.clump_fixed_fwhm > 0:
+            seeings["FS"] = args.clump_fixed_fwhm
+        if clump_distance is not None:
+            for size in args.clump_fixed_kpc:
+                seeings[physical_size_label(size)] = fixed_seeing.fwhm_for_physical_size(
+                    size, clump_distance
+                )
+        for label, fwhm in seeings.items():
+            run_fixed_seeing_clumps(
+                row, e, e_gr if args.csgr and csgr_ok else None,
+                fixed_seeing.FixedSeeingConfig(
+                    fwhm=fwhm, subtract_smooth_light=not args.clump_keep_smooth_light
+                ),
+                output_dir=cutdir, label=label, logger=logger,
+                basename=tag if label == "FS" else f"{tag}-{label.lower()}",
+            )
 
     ################################################################
     # statmorph block

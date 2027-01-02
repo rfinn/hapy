@@ -12,9 +12,10 @@ repeat observations. The measurements here are made for comparing galaxies:
    clumps are measured with and without this subtraction.
 4. Measure the fraction of the r and H-alpha light in one central aperture.
 
-Column names start with RCL_FS_ (r), HCL_FS_ (CS-ZP) and CSGR_HCL_FS_ (CS-gr). See
-docs/clumps.md. The seeing and the aperture are fixed in arcsec, so they cover a
-larger physical size in more distant galaxies.
+run_analysis does this at one seeing in arcsec (columns RCL_FS_, HCL_FS_ and
+CSGR_HCL_FS_) and at fixed physical sizes, where the seeing in arcsec depends on the
+distance (such as RCL_300PC_, HCL_300PC_ and CSGR_HCL_300PC_). The central aperture,
+the smallest clump and the smooth light scale with the seeing. See docs/clumps.md.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ FLAG_POOR_SEEING = 2
 FLAG_NO_SEEING = 4
 FLAG_FAILED = 8
 FLAG_EDGE_ON = 16
+FLAG_NOISY = 32
+FLAG_NOISY_SUBTRACTED = 64
 
 
 @dataclass
@@ -44,14 +47,14 @@ class FixedSeeingConfig:
 
     # About 90% of the science-ready galaxies have H-alpha seeing this good or better.
     fwhm: float = 2.25
-    # An image is always smoothed by at least this much. Otherwise an image that
-    # already has the fixed seeing would keep its full pixel-to-pixel noise.
-    min_kernel_fwhm: float = 1.0
+    # An image is always smoothed by at least this fraction of fwhm. Otherwise an image
+    # that already has the fixed seeing would keep its full pixel-to-pixel noise.
+    min_kernel_factor: float = 1 / 2.25
 
     footprint_sb: float = 1.2e-15
     clump_sb: float = 1.5e-16
 
-    # Subtract the smooth light to find r clumps, and for the HCL_FS_SUB_ columns. The
+    # Subtract the smooth light to find r clumps, and for the SUB_ columns. The
     # smooth light is the image smoothed by smooth_light_factor times the fixed seeing.
     subtract_smooth_light: bool = True
     smooth_light_factor: float = 3.0
@@ -62,10 +65,18 @@ class FixedSeeingConfig:
     # light leaves a thin disk behind, which then counts as one or more clumps.
     edge_on_axis_ratio: float = 0.35
 
+    # Flag images whose clump limit is fewer than this many times their noise.
+    min_limit_snr: float = 3.0
+
     # Sets the radius of both the nuclear clumps and the central aperture.
     nuclear_radius_fwhm: float = 1.5
     # The aperture fractions are NaN if less of the aperture than this is usable.
     min_aperture_coverage: float = 0.9
+
+
+def fwhm_for_physical_size(size_kpc, distance_mpc):
+    """Seeing in arcsec that covers size_kpc at distance_mpc."""
+    return size_kpc / (distance_mpc * 1000) * 206265
 
 
 COUNTS = {"NCLUMP": "n_clumps", "NNUCLEAR": "n_nuclear"}
@@ -127,7 +138,7 @@ def smooth(image, fwhm_pix, mask):
 
 def match_seeing(image, fwhm, mask, pixel_scale, config):
     """Smooth an image with seeing fwhm to the fixed seeing."""
-    kernel = config.min_kernel_fwhm
+    kernel = config.min_kernel_factor * config.fwhm
     if np.isfinite(fwhm) and fwhm < config.fwhm:
         kernel = max(kernel, np.sqrt(config.fwhm**2 - fwhm**2))
     return smooth(image, kernel / pixel_scale, mask)
@@ -282,6 +293,8 @@ def measure_r_clumps(
         detect, light, footprint, bad, config.r_clump_sb, r_scale, center, pixel_scale, config
     )
     row.update(clumps)
+    if clumps["LIMIT_SNR"] < config.min_limit_snr:
+        row["FLAG"] |= FLAG_NOISY
     row["OK"] = True
     row["FLUX_FOOTPRINT"] = float(light[footprint].sum())
     row["FOOTPRINT_AREA_ARCSEC2"] = footprint.sum() * pixel_scale**2
@@ -350,17 +363,20 @@ def measure_halpha_clumps(
         return row
 
     light = match_seeing(h_image, h_fwhm, bad, pixel_scale, config)
-    jobs = [("", "CLUMPS", light, config.clump_sb)]
+    jobs = [("", "CLUMPS", light, config.clump_sb, FLAG_NOISY)]
     if config.subtract_smooth_light:
         residual = subtract_smooth_light(light, bad, pixel_scale, config)
-        jobs.append(("SUB_", "CLUMPS_SUB", residual, config.subtracted_clump_sb))
+        jobs.append(("SUB_", "CLUMPS_SUB", residual, config.subtracted_clump_sb,
+                     FLAG_NOISY_SUBTRACTED))
     panels = {}
-    for prefix, name, detect, surface_brightness in jobs:
+    for prefix, name, detect, surface_brightness, noisy in jobs:
         clumps, labels = measure_clumps(
             detect, light, footprint, bad, surface_brightness, h_scale, center,
             pixel_scale, config,
         )
         row.update({prefix + key: value for key, value in clumps.items()})
+        if clumps["LIMIT_SNR"] < config.min_limit_snr:
+            row["FLAG"] |= noisy
         limit = surface_brightness * pixel_scale**2 / h_scale
         panels[name] = (detect / limit, labels, surface_brightness)
 

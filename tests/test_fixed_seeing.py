@@ -5,9 +5,9 @@ import pytest
 
 from hapy.ellipse.clumps import ClumpDetectionConfig, analyze_halpha_clumps
 from hapy.ellipse.fixed_seeing import (
-    FLAG_EDGE_ON, FLAG_NO_FOOTPRINT, FLAG_NO_SEEING, FLAG_POOR_SEEING, FixedSeeingConfig,
+    FLAG_EDGE_ON, FLAG_NO_FOOTPRINT, FLAG_NOISY, FLAG_NOISY_SUBTRACTED, FLAG_NO_SEEING, FLAG_POOR_SEEING, FixedSeeingConfig,
     aperture_fraction, empty_columns, match_seeing, measure_halpha_clumps,
-    measure_r_clumps,
+    fwhm_for_physical_size, measure_r_clumps,
 )
 
 PIXSCALE = 0.4
@@ -175,7 +175,7 @@ def test_halpha_clumps_with_the_smooth_light_subtracted():
 def test_run_analysis_fills_every_column(tmp_path):
     from types import SimpleNamespace
 
-    from hapy.scripts.run_analysis import run_fixed_seeing_clumps
+    from hapy.scripts.run_analysis import fixed_seeing_columns, run_fixed_seeing_clumps
 
     r, h = galaxy(1.2)
     e = SimpleNamespace(
@@ -184,12 +184,53 @@ def test_run_analysis_fills_every_column(tmp_path):
     )
     row = {"R_FWHM_PSF": 1.2, "H_FWHM_PSF": 1.2, "FILTER_CORRECTION": 1.2, "ELLIP_BA": 0.7}
     run_fixed_seeing_clumps(row, e, e, FixedSeeingConfig(), tmp_path, "a")
-    for prefix, band in (("RCL_FS_", "R"), ("HCL_FS_", "H"), ("CSGR_HCL_FS_", "H")):
-        assert row[prefix + "OK"]
-        assert {prefix + name for name in empty_columns(band)} <= set(row)
+    assert row["RCL_FS_OK"] and row["HCL_FS_OK"] and row["CSGR_HCL_FS_OK"]
+    assert set(fixed_seeing_columns("FS")) <= set(row)
     assert row["HCL_FS_NCLUMP"] == 3
     assert len(list(tmp_path.glob("*.fits"))) == 3
 
     e.image = None
     run_fixed_seeing_clumps(row, e, None, FixedSeeingConfig(), tmp_path, "a")
     assert row["RCL_FS_FLAG"] == 8
+
+
+def test_physical_size_sets_the_seeing_and_the_aperture(tmp_path):
+    from types import SimpleNamespace
+
+    from hapy.scripts.run_analysis import (
+        fixed_seeing_columns, physical_size_label, run_fixed_seeing_clumps,
+    )
+
+    # 0.4 kpc is 5 arcsec at 16.5 Mpc
+    fwhm = fwhm_for_physical_size(0.4, 16.5)
+    assert fwhm == pytest.approx(5.0, abs=0.01)
+    r, h = galaxy(1.2)
+    e = SimpleNamespace(
+        image=r, image2=h, uconversion1=SCALE, uconversion2=SCALE, xcenter=100,
+        ycenter=100, pixel_scale=PIXSCALE, boolmask=None, satmask=None,
+    )
+    row = {"R_FWHM_PSF": 1.2, "H_FWHM_PSF": 1.2, "FILTER_CORRECTION": 1.0, "ELLIP_BA": 0.7}
+    label = physical_size_label(0.4)
+    assert label == "400PC"
+    run_fixed_seeing_clumps(
+        row, e, e, FixedSeeingConfig(fwhm=fwhm), tmp_path, "a", label=label
+    )
+    assert set(fixed_seeing_columns(label)) <= set(row)
+    assert row["HCL_400PC_FWHM_ARCSEC"] == fwhm
+    assert row["HCL_400PC_APER_RADIUS_ARCSEC"] == pytest.approx(1.5 * fwhm)
+
+
+@pytest.mark.parametrize("fwhm", [1.4, 2.25, 6.0])
+def test_smoothing_stays_within_ten_percent_of_the_target(fwhm):
+    config = FixedSeeingConfig(fwhm=fwhm)
+    image = gaussian(100, 100, 0.97 * fwhm)
+    matched = match_seeing(image, 0.97 * fwhm, BAD, PIXSCALE, config)
+    got = fwhm * np.sqrt(gaussian(100, 100, fwhm).max() / matched.max())
+    assert 0.98 * fwhm < got < 1.1 * fwhm
+
+
+def test_noisy_images_are_flagged():
+    assert run(noise=0.5)["FLAG"] == 0
+    flag = run(noise=30)["FLAG"]
+    assert flag & FLAG_NOISY and flag & FLAG_NOISY_SUBTRACTED
+    assert r_clumps(noise=30)["FLAG"] & FLAG_NOISY
