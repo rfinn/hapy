@@ -549,7 +549,7 @@ python ~/github/hapy/hapy/scripts/make_vbest_table.py
 
 This writes `vf_v2_environment_vbest.fits` next to `vf_v2_environment.fits`, which it does not change.
 
-Run `make_sfr_map.py` after `run_analysis` (and `make_vbest_table.py`), because it reads each galaxy's `*-results.ecsv`. It applies the same filter and [NII] corrections as the merged table, then removes [NII], so the SFR is from Halpha alone.
+Run `make_sfr_map.py` after `run_analysis` (and `make_vbest_table.py`), because it reads each galaxy's `*-results.ecsv`. It applies the same filter and [NII] corrections as the merged table, then removes [NII], so the SFR is from Halpha alone. It also corrects for Milky Way dust (`SFRMWEXT` in the header, from `vf_v2_legacy_dr9.fits`). It does not correct for stellar Halpha absorption, which varies across a galaxy, so SFRs from these maps are a little lower than from the `_CORR` fluxes.
 
 ```
 python ~/github/hapy/hapy/scripts/make_mstar_map.py cutouts/VFID0377-IC1210-BOK-20210414-VFID0422 --scheme virgo --overwrite

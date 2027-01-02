@@ -68,7 +68,9 @@ def make_sfr_map(
     get_correction(cutout_dir, is_csgr) returns flux_correction and nii_ha (see
     hapy.utils.results_table.get_halpha_map_correction). The SFR calibration is
     for Halpha alone, so the corrected flux is divided by 1 + nii_ha. Without
-    get_correction, the map still includes [NII].
+    get_correction, the map still includes [NII]. If it also returns
+    mw_extinction, the map is corrected for Milky Way dust. Stellar Halpha
+    absorption is not corrected, and neither is dust inside the galaxy.
     """
     cutout_dir = Path(cutout_dir)
     tag = cutout_dir.name
@@ -132,6 +134,9 @@ def make_sfr_map(
         correction = get_correction(cutout_dir, ha_file.name.endswith("-CS-gr.fits"))
         flux_correction, nii_ha = correction["flux_correction"], correction["nii_ha"]
         sfr_scale *= flux_correction / (1.0 + nii_ha)
+        mw_extinction = correction.get("mw_extinction", 1.0)
+        sfr_scale *= mw_extinction
+        hdr["SFRMWEXT"] = (mw_extinction, "Milky Way dust correction applied")
         hdr["SFRFCOR"] = (flux_correction, "Filter and [NII] correction applied")
         hdr["SFRNIIHA"] = (nii_ha, "Predicted [NII]/Ha, removed by 1/(1+ratio)")
     hdr["SFRHAONL"] = (get_correction is not None, "SFR is from Halpha without [NII]")

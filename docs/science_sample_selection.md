@@ -54,7 +54,7 @@
 - Below an EW of about 5 Angstroms, `_CORR` is mostly the absorption correction.
   `_CORR_ERR` allows 0.5 Angstroms for its uncertainty.
 - Magnitudes, sizes, morphology and other Halpha fluxes do not have the last two
-  corrections. SFR maps do not either.
+  corrections. SFR maps have the Milky Way dust correction but not absorption.
 
 # Saturated pixels
 

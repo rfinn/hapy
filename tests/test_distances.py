@@ -11,6 +11,7 @@ from astropy.wcs import WCS
 
 from hapy.scripts import make_mstar_map, make_sfr_map, make_vbest_table
 from hapy.utils.distances import VBEST_FILENAME, add_vbest, get_scheme_distance
+from hapy.utils.halpha_corrections import LEGACY_FILE
 from hapy.utils.results_table import apply_filter_corrections, get_distances
 
 
@@ -26,6 +27,11 @@ def make_env():
 @pytest.fixture
 def tabledir(tmp_path):
     add_vbest(make_env()).write(tmp_path / VBEST_FILENAME)
+    Table({
+        "VFID": ["VFID0001", "VFID0002"],
+        "FLUX_G": [1.0, 1.0], "FLUX_R": [1.5, 1.5],
+        "MW_TRANSMISSION_G": [0.93, 0.85], "MW_TRANSMISSION_R": [0.95, 0.9],
+    }).write(tmp_path / LEGACY_FILE.name)
     return tmp_path
 
 
@@ -152,7 +158,16 @@ def test_sfr_map_matches_the_table_without_nii(tabledir, monkeypatch, image, flu
     assert header["SFRHAONL"]
     assert header["SFRFCOR"] == pytest.approx(table[flux])
     assert header["SFRNIIHA"] == pytest.approx(table["NII_HA_RATIO"])
-    assert np.allclose(corrected, plain * table[flux] / (1 + table["NII_HA_RATIO"]))
+    assert header["SFRMWEXT"] == pytest.approx(0.9 ** -0.967)
+    expected = table[flux] / (1 + table["NII_HA_RATIO"]) * header["SFRMWEXT"]
+    assert np.allclose(corrected, plain * expected)
+
+
+def test_sfr_map_needs_milky_way_dust(tabledir, monkeypatch):
+    cutout = make_cutout(tabledir, "VFID0002")
+    (tabledir / LEGACY_FILE.name).unlink()
+    with pytest.raises(FileNotFoundError, match="MW_TRANSMISSION_R"):
+        run(make_sfr_map, monkeypatch, cutout, "--scheme", "virgo", "--tabledir", tabledir)
 
 
 def test_sfr_map_needs_results(tabledir, monkeypatch):

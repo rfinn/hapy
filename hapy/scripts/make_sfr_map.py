@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 
 import argparse
-from functools import partial
 from pathlib import Path
 
 from hapy.hatools.sfr import make_sfr_map
 from hapy.utils.distances import VBEST_FILENAME, VIRGO_TABLE_DIR, get_scheme_distance
+from hapy.utils.halpha_corrections import LEGACY_FILE, get_mw_extinction_factor
 from hapy.utils.results_table import get_halpha_map_correction
 
 
@@ -21,7 +21,8 @@ def main():
         choices=["generic", "virgo", "agc"],
         default="generic",
         help="Dataset scheme; virgo uses Vbest from vf_v2_environment_vbest.fits, "
-        "and corrects the flux for the filter and [NII] (needs run_analysis results).",
+        "and corrects the flux for the filter, [NII] and Milky Way dust (needs "
+        "run_analysis results and vf_v2_legacy_dr9.fits).",
     )
 
     parser.add_argument(
@@ -72,8 +73,16 @@ def main():
 
     get_correction = None
     if args.scheme == "virgo":
-        vbest_file = Path(args.tabledir or VIRGO_TABLE_DIR) / VBEST_FILENAME
-        get_correction = partial(get_halpha_map_correction, environment_file=vbest_file)
+        tabledir = Path(args.tabledir or VIRGO_TABLE_DIR)
+
+        def get_correction(cutout_dir, is_csgr):
+            correction = get_halpha_map_correction(
+                cutout_dir, is_csgr, environment_file=tabledir / VBEST_FILENAME
+            )
+            correction["mw_extinction"] = get_mw_extinction_factor(
+                cutout_dir, tabledir / LEGACY_FILE.name
+            )
+            return correction
 
     out = make_sfr_map(
         args.cutout_dir,

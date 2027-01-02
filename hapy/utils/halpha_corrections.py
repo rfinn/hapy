@@ -2,6 +2,7 @@
 Milky Way dust and stellar absorption corrections for Halpha fluxes.
 
 These give the *_FLUX_CGS_CORR columns. The other flux columns do not change.
+SFR maps (make_sfr_map.py) use the Milky Way dust correction only.
 Dust inside each galaxy is not corrected.
 """
 
@@ -52,6 +53,23 @@ def read_legacy(filename=LEGACY_FILE):
             _floats(tab, "FLUX_G") / trans_g / (_floats(tab, "FLUX_R") / trans_r)
         )
     return {v: (t, c) for v, t, c in zip(_text(tab["VFID"]), trans_r, gr)}
+
+
+def get_dust_factor(transmission):
+    """Factor that corrects Halpha for Milky Way dust, from MW_TRANSMISSION_R."""
+    transmission = np.array(transmission, dtype=float)
+    transmission[~(transmission > 0)] = np.nan
+    return transmission ** -HALPHA_TO_R_EXTINCTION
+
+
+def get_mw_extinction_factor(cutout_dir, legacy_file=LEGACY_FILE):
+    """MW_EXTINCTION_FACTOR for a cutout directory named VFIDxxxx-..."""
+    vfid = Path(cutout_dir).name.split("-")[0]
+    transmission = read_legacy(legacy_file).get(vfid, (np.nan, np.nan))[0]
+    factor = float(get_dust_factor(transmission))
+    if not np.isfinite(factor):
+        raise ValueError(f"No Milky Way transmission for {vfid} in {legacy_file}")
+    return factor
 
 
 def get_absorption_ew(vfids, gr):
@@ -132,8 +150,7 @@ def add_fully_corrected_fluxes(tab, legacy_file=LEGACY_FILE):
 
     values = np.array([legacy.get(v, (np.nan, np.nan)) for v in vfids], dtype=float)
     transmission, gr = values[:, 0], values[:, 1]
-    transmission[~(transmission > 0)] = np.nan
-    dust = transmission ** -HALPHA_TO_R_EXTINCTION
+    dust = get_dust_factor(transmission)
     absorption, source = get_absorption_ew(vfids, gr)
 
     # r-band flux density (per Angstrom) -> continuum at Halpha
