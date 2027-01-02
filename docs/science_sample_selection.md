@@ -24,6 +24,7 @@
 | `CLEAN` | `CATALOG_USE` is not `CAUTION`, `TBD` or `EXCLUDE`, photometry and mask are OK, no more than 30% of the galaxy is masked or missing, and there is no bright-star flag |
 | `FILTER_WARNING` | the filter correction is above 1.2 |
 | `BLANK_BOK_R_CORE` | the r-band core is saturated |
+| `R_ZP_WARNING` | the R zero point is uncertain (HDI fields 20170520-p013 and 20170522-p016). R may be too bright, so the Halpha flux may be too low. This is only a warning and does not change `SCIENCE_READY` |
 | `QC_SCIENCE_READY` | the r-band and Halpha measurements are both well determined. This was called `SCIENCE_READY` before December 2026. It ignores `CATALOG_USE` and leaves out galaxies with weak Halpha |
 
 - The flags describe each observation. For one row per galaxy in the merged

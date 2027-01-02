@@ -1359,6 +1359,20 @@ def get_halpha_map_correction(cutout_dir, is_csgr, environment_file=VBEST_FILE):
     return {"flux_correction": correction, "nii_ha": float(row["NII_HA_RATIO"])}
 
 
+# HDI Harris R coadds whose zero point depends on the brightness of the stars
+# used in the fit, so R (and the subtracted continuum) may be too bright
+UNCERTAIN_R_ZP_COADDS = ("HDI-20170520-p013", "HDI-20170522-p016")
+
+
+def get_uncertain_r_zp_mask(tab):
+    """True for observations from a coadd in UNCERTAIN_R_ZP_COADDS."""
+    if "TAG" not in tab.colnames:
+        return np.zeros(len(tab), dtype=bool)
+    suffixes = tuple(f"-{coadd}" for coadd in UNCERTAIN_R_ZP_COADDS)
+    tags = np.asarray(tab["TAG"]).astype(str)
+    return np.array([tag.strip().endswith(suffixes) for tag in tags], dtype=bool)
+
+
 def add_science_ready_columns(
     tab,
     max_ha_filter_correction=QC_DEFAULTS["filter_correction_warn"],
@@ -1377,6 +1391,8 @@ def add_science_ready_columns(
                        no saturated r-band core
     HMORPH_READY     : SCIENCE_READY, with the stricter filter-correction limit
                        for Halpha morphology and sizes
+    R_ZP_WARNING     : uncertain R zero point (see UNCERTAIN_R_ZP_COADDS).
+                       A warning only: it doesn't change the flags above.
 
     These describe each observation. To get one row per galaxy, also require
     USE_FOR_SCIENCE.
@@ -1417,6 +1433,7 @@ def add_science_ready_columns(
         flags["FILTER_CORR"] > max_morph_filter_correction
     )
     tab["HMORPH_READY"] = tab["SCIENCE_READY"] & ~morph_warning
+    tab["R_ZP_WARNING"] = get_uncertain_r_zp_mask(tab)
 
     return tab
 

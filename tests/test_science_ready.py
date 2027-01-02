@@ -60,6 +60,18 @@ def test_science_ready_replaces_old_values():
     assert tab["SCIENCE_READY"].sum() == 2
 
 
+def test_r_zero_point_warning_does_not_change_science_ready():
+    tab = make_table()
+    before = add_science_ready_columns(tab.copy())
+    tab["TAG"] = ["VFID2153-NGC5346-HDI-20170520-p013",
+                  "VFID2066-NGC5350-HDI-20170522-p016",
+                  "VFID2135-KUG1350+399-HDI-20170522-p012",
+                  "VFID0003-D-INT-20190206-p013", SATURATED_TAG, "VFID0005-F"]
+    after = add_science_ready_columns(tab)
+    assert list(after["R_ZP_WARNING"]) == [True, True] + [False] * 4
+    assert list(after["SCIENCE_READY"]) == list(before["SCIENCE_READY"])
+
+
 def test_saturated_pixels_near_center():
     tab = make_table()
     tab["NSATPIX_CORE_R"] = [140, 0, 0, 0, 0, 1]
