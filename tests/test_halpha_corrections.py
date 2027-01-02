@@ -4,7 +4,11 @@ import numpy as np
 import pytest
 from astropy.table import Table
 
-from hapy.utils.halpha_corrections import add_fully_corrected_fluxes, get_absorption_ew
+from hapy.utils.halpha_corrections import (
+    add_fully_corrected_fluxes,
+    add_ps1_magnitudes,
+    get_absorption_ew,
+)
 from hapy.utils.results_table import correct_saturated_limits
 
 
@@ -137,3 +141,15 @@ def test_upper_limit_without_flux_or_r24(legacy):
     limit = tab["CSGR_H_R24_FLUX_CGS_CORR_UPLIM3SIG"]
     assert limit[0] > 0 and np.isnan(limit[1])
     assert tab["CSGR_H_TOT_FLUX_CGS_CORR_FULLERR"][1] > 0
+
+
+def test_ps1_magnitudes(legacy):
+    tab = make_table()
+    tab["R24_MAG"] = np.full(3, 15.0)
+    tab["R_TOT_MAG_SNR"] = np.full(3, 14.5)
+    tab = add_ps1_magnitudes(tab, legacy)
+    bok = lambda gr: 0.0092 * gr ** 2 - 0.1027 * gr + 0.0119
+    assert np.allclose(tab["R24_MAG_PS1"], 15 - np.array([bok(0.5), bok(0.6), bok(0.6)]), atol=1e-5)
+    assert np.allclose(tab["R_TOT_MAG_PS1"] - 14.5, tab["R24_MAG_PS1"] - 15)
+    assert list(np.isfinite(tab["GR_OBSERVED"])) == [True, False, False]
+    assert np.all(tab["R24_MAG"] == 15)

@@ -47,6 +47,19 @@ SKY_NOISE_GROWTH = {
 }
 UPPER_LIMIT_NSIGMA = 3
 
+# r magnitude in each filter minus Pan-STARRS r, as [c2, c1, c0] for
+# c2*(g-r)**2 + c1*(g-r) + c0. These must match filter_trans_dict in
+# HalphaImaging/python3/getzp.py, which sets the r-band zero points.
+R_MINUS_PS1_R = {
+    "BOK90prime-BASSr.fits": [0.0092, -0.1027, 0.0119],
+    "WFC-SDSSr-214.fits": [0.0002, -0.0125, 0.0029],
+    "HDI-HarrisR.fits": [0.0030, -0.1440, 0.0156],
+    "HDI-SDSSr.fits": [0.0011, -0.0080, -0.0024],
+    "MOS-HarrisR.fits": [0.0060, -0.1660, 0.0181],
+    "MOS-SDSSr.fits": [0.0027, -0.0356, 0.0027],
+}
+TYPICAL_OBSERVED_GR = 0.6
+
 
 def _text(values):
     return np.array([
@@ -71,6 +84,43 @@ def read_legacy(filename=LEGACY_FILE):
             _floats(tab, "FLUX_G") / trans_g / (_floats(tab, "FLUX_R") / trans_r)
         )
     return {v: (t, c) for v, t, c in zip(_text(tab["VFID"]), trans_r, gr)}
+
+
+def add_ps1_magnitudes(tab, legacy_file=LEGACY_FILE):
+    """
+    Add r magnitudes in the Pan-STARRS system, for comparing telescopes.
+
+    R24_MAG and R_TOT_MAG_SNR are in the native system of each telescope's
+    filter. R24_MAG_PS1 and R_TOT_MAG_PS1 are the same measurements minus the
+    filter color term in getzp.py. They are not corrected for dust, and R24 is
+    still the 24 mag/arcsec^2 isophote in the native filter.
+
+    GR_OBSERVED is the Legacy g-r behind the color term, without a dust
+    correction. It is NaN if it is missing or outside 0 to 1.2. The color term
+    then uses TYPICAL_OBSERVED_GR.
+    """
+    if "R24_MAG_PS1" in tab.colnames or "VFID" not in tab.colnames:
+        return tab
+    if "R24_MAG" not in tab.colnames or not Path(legacy_file).expanduser().exists():
+        return tab
+
+    legacy = Table.read(Path(legacy_file).expanduser())
+    with np.errstate(divide="ignore", invalid="ignore"):
+        color = -2.5 * np.log10(_floats(legacy, "FLUX_G") / _floats(legacy, "FLUX_R"))
+    colors = dict(zip(_text(legacy["VFID"]), color))
+    gr = np.array([colors.get(v, np.nan) for v in _text(tab["VFID"])], dtype=float)
+    gr[~((gr > 0) & (gr < 1.2))] = np.nan
+
+    color_term = np.array([
+        np.polyval(R_MINUS_PS1_R.get(name, [np.nan]), c)
+        for name, c in zip(_text(tab["RFILTER_FILENAME"]),
+                           np.where(np.isfinite(gr), gr, TYPICAL_OBSERVED_GR))
+    ])
+    tab["GR_OBSERVED"] = gr
+    for native, ps1 in [("R24_MAG", "R24_MAG_PS1"), ("R_TOT_MAG_SNR", "R_TOT_MAG_PS1")]:
+        if native in tab.colnames:
+            tab[ps1] = _floats(tab, native) - color_term
+    return tab
 
 
 def get_dust_factor(transmission):

@@ -36,7 +36,11 @@ from astropy.io import fits
 from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
 from hapy.utils.distances import VBEST_FILE
-from hapy.utils.halpha_corrections import LEGACY_FILE, add_fully_corrected_fluxes
+from hapy.utils.halpha_corrections import (
+    LEGACY_FILE,
+    add_fully_corrected_fluxes,
+    add_ps1_magnitudes,
+)
 from hapy.utils.results_table import (
     add_science_ready_columns,
     apply_filter_corrections,
@@ -1247,6 +1251,7 @@ def main():
         # correct the Halpha fluxes before scoring the duplicates
         tab = apply_filter_corrections(tab, args.environment)
         tab = add_fully_corrected_fluxes(tab, args.legacy)
+        tab = add_ps1_magnitudes(tab, args.legacy)
 
         norms = {
             "R_FWHM_PSF": finite_median(tab, "R_FWHM_PSF"),

@@ -56,6 +56,20 @@
 - Magnitudes, sizes, morphology and other Halpha fluxes do not have the last two
   corrections. SFR maps have the Milky Way dust correction but not absorption.
 
+# R magnitudes
+
+The other R magnitudes are in the native filter system of each telescope, which
+can differ by up to about 0.1 mag. Use these to compare telescopes:
+
+- `R24_MAG_PS1` and `R_TOT_MAG_PS1` are `R24_MAG` and `R_TOT_MAG_SNR` converted to
+  Pan-STARRS r with the color terms in `getzp.py`. They are AB magnitudes and are
+  not corrected for dust.
+- `R24_ARCSEC` does not change. It is the isophote in the native filter.
+- `GR_OBSERVED` is the Legacy g-r used for the color term. If it is NaN, the
+  conversion assumes 0.6.
+- If the color terms in `getzp.py` change, change `R_MINUS_PS1_R` in
+  `hapy/utils/halpha_corrections.py` too.
+
 # Halpha upper limits
 
 These columns use CS-gr inside R24, with the same corrections as `_CORR`.
