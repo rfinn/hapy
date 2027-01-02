@@ -22,6 +22,7 @@ import re
 import time
 
 import hapy
+from hapy.ellipse import fixed_seeing
 from hapy.ellipse.photometry import run_ellipse_photometry
 from hapy.ellipse.utils import infer_ellipse_from_r_cutout, ellipse_missing
 from hapy.galfittools.rungalfit import RunGalfit
@@ -66,6 +67,32 @@ def copy_image2_fields_to_row(e, row, prefix):
 HAPY_MORPH_LIMITS = dict(
     nsigma=3, RSKY_SIGMA_FLOOR_SB=4e-16, HSKY_SIGMA_FLOOR_SB=5e-17
 )
+
+
+def add_fixed_seeing_clumps(row, e, prefix, h_scale, config, output_dir, basename, logger):
+    """
+    Measure the Halpha clumps in e.image2 at a fixed seeing and add them to the row.
+
+    h_scale is erg/s/cm2 per image unit, including the filter correction.
+    """
+    def seeing(band):
+        for column in (f"{band}_FWHM_PSF", f"{band}_FWHM_SE"):
+            value = row.get(column)
+            if value is not None and np.isfinite(value) and value > 0:
+                return float(value)
+        return np.nan
+
+    try:
+        columns = fixed_seeing.measure_fixed_seeing_clumps(
+            e.image, e.uconversion1, seeing("R"), e.image2, h_scale, seeing("H"),
+            center=(e.xcenter, e.ycenter), pixel_scale=e.pixel_scale,
+            mask=e.boolmask, satmask=e.satmask, config=config,
+            output_dir=output_dir, basename=basename,
+        )
+    except Exception as err:
+        logger.warning("Fixed-seeing clump analysis failed: %s", err)
+        columns = {"FLAG": fixed_seeing.FLAG_FAILED}
+    row.update({prefix + name: value for name, value in columns.items()})
 
 
 def copy_hapy_cs_fields_to_row(e, row, prefix, pixscale):
@@ -1683,6 +1710,16 @@ def main():
     )
 
     g_clumps.add_argument(
+        "--clump-fixed-fwhm",
+        type=float,
+        default=fixed_seeing.FixedSeeingConfig.fwhm,
+        help=(
+            "Seeing in arcsec for the fixed-seeing clumps, which --clumps measures "
+            "in addition to the native-seeing ones. Use 0 to skip them. "
+            "Default is %(default)s."
+        ),
+    )
+    g_clumps.add_argument(
         "--clump-nsigma",
         type=float,
         default=3.0,
@@ -2052,6 +2089,8 @@ def main():
     
     row = initialize_hapy_clumps(row, prefix="HCL_")
     row = initialize_hapy_clumps(row, prefix="CSGR_HCL_")    
+    for prefix in ("HCL_FS_", "CSGR_HCL_FS_"):
+        row.update({prefix + k: v for k, v in fixed_seeing.empty_columns().items()})
     
     
     from datetime import datetime
@@ -3035,6 +3074,25 @@ def main():
                 )
                 
         
+    # ---- HALPHA CLUMPS AT A FIXED SEEING  ----------- #
+
+    if args.clumps and args.clump_fixed_fwhm > 0:
+        fixed_config = fixed_seeing.FixedSeeingConfig(fwhm=args.clump_fixed_fwhm)
+
+        # CS-gr images already include the filter correction, and CS-ZP images do not.
+        correction = row.get("FILTER_CORRECTION")
+        if not _finite(correction) or correction <= 0:
+            correction = 1.0
+        add_fixed_seeing_clumps(
+            row, e, "HCL_FS_", e.uconversion2 * correction, fixed_config,
+            output_dir=cutdir, basename=tag, logger=logger,
+        )
+        if args.csgr and csgr_ok:
+            add_fixed_seeing_clumps(
+                row, e_gr, "CSGR_HCL_FS_", e_gr.uconversion2, fixed_config,
+                output_dir=cutdir, basename=tag + "-csgr", logger=logger,
+            )
+
     ################################################################
     # statmorph block
     ################################################################

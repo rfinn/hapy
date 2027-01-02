@@ -73,6 +73,9 @@ class ClumpDetectionConfig:
     nsigma: float = 3.0
     npixels: int = 5
 
+    # A fixed threshold in image units. If set, it replaces the one above.
+    threshold: float | None = None
+
     # Parameters passed to hapy.imagetools.imutils.calculate_background_photutils
     background_grow_radius: float = 10
     background_npixels: int = 10
@@ -683,6 +686,9 @@ def estimate_clump_threshold(
 
     if np.sum(weightimage > 0) == 0:
         return np.nan, np.nan, np.nan, np.nan, weightimage
+
+    if config.threshold is not None:
+        return float(config.threshold), np.nan, np.nan, np.nan, weightimage
 
     mean, median, std = calculate_background_photutils(
         hdata,
