@@ -300,7 +300,7 @@ Larger galaxies retain the historical cutout_scale × diameter sizing.
 - Apertures step by half the seeing FWHM, then by 10% of the radius, out to the cutout edge. The old spacing used the FWHM in arcsec as pixels and stopped at 80 apertures, so some large galaxies had no `R24_ARCSEC`.
 - Surface brightness is assigned to the middle of each ring instead of its outer edge, and isophotal radii are interpolated. On 51 test images `R24_ARCSEC` drops by about 3%, `R24_FLUX_CGS` by about 1% and `R_C30` by 2 to 3%.
 - `R24_MAG` and the other isophotal magnitudes are interpolated at the isophotal radius.
-- CS-gr images that were over-subtracted get a continuum scale below 1, listed in `hapy/utils/csgr_continuum_scales.csv`. All other images keep a scale of 1. The value used is in `CSGR_CONTSCL`.
+- CS-gr images that were over-subtracted get a continuum scale below 1, listed in `hapy/utils/csgr_continuum_scales.csv`. IC 1131 was under-subtracted and gets 1.064. All other images keep a scale of 1. The value used is in `CSGR_CONTSCL`.
 
 ### Notes
 - All galaxies need to be rerun. Do not mix results from before and after this change.

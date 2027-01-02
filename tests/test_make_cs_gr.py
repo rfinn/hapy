@@ -103,8 +103,8 @@ def test_faint_disk_has_no_false_halpha(tmp_path):
 
 def test_listed_continuum_scales():
     table = Table.read(CONTINUUM_SCALE_FILE, format="ascii.csv", comment="#")
-    assert len(set(table["TAG"])) == len(table) == 28
-    assert np.all((table["SCALE"] > 0.9) & (table["SCALE"] < 1))
+    assert len(set(table["TAG"])) == len(table) == 29
+    assert np.all((table["SCALE"] > 0.9) & (table["SCALE"] < 1.1) & (table["SCALE"] != 1))
 
     assert get_continuum_scale("VFID2761-NGC2968-HDI-20180313-p019") == 0.96
     assert get_continuum_scale("VFID2761-NGC2968-INT-20190206-p035") == 1.0
