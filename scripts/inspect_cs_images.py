@@ -35,9 +35,9 @@ from astropy.table import Table
 from astropy.io import fits
 from astropy.visualization import ImageNormalize, AsinhStretch, ZScaleInterval
 
+from hapy.utils.distances import VBEST_FILE
 from hapy.utils.results_table import (
     add_science_ready_columns,
-    ENVIRONMENT_FILE,
     apply_filter_corrections,
 )
 
@@ -1178,8 +1178,8 @@ def main():
     p_table.add_argument("--testing", action="store_true")
     p_table.add_argument(
         "--environment",
-        default=str(ENVIRONMENT_FILE),
-        help="Virgo environment table, used for galaxy distances.",
+        default=str(VBEST_FILE),
+        help="Table with Vbest, used for galaxy distances (see make_vbest_table.py).",
     )
     # p_table.add_argument(
     #     "--scheme",

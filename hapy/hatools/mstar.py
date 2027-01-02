@@ -2,6 +2,8 @@ from pathlib import Path
 import json
 import numpy as np
 
+from astropy import units as u
+
 from astropy.io import fits
 from astropy import convolution
 from astropy.cosmology import WMAP9 as cosmo
@@ -53,7 +55,7 @@ def make_mstar_map(
             raise ValueError("Need velocity_kms, distance_mpc, or vr/vcosmic in metadata.json")
         dist = distance_from_velocity(velocity_kms)
     else:
-        dist = distance_mpc
+        dist = float(distance_mpc) * u.Mpc
 
     legacy_dir = cutout_dir / "legacy"
 

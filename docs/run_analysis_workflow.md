@@ -165,6 +165,14 @@ grep -R "FAILED\|Traceback\|ERROR\|can't find\|problem getting" legacy_reproject
 
 ## 6. Make stellar-mass and SFR maps
 
+These use `Vbest`: 16.5 Mpc for Virgo cluster members and `Vcosmic` / 74 for everyone else. Make the table once on each computer:
+
+```bash
+python ~/github/hapy/hapy/scripts/make_vbest_table.py
+```
+
+This writes `vf_v2_environment_vbest.fits` next to `vf_v2_environment.fits`, which it does not change.
+
 ```bash
 find cutouts -mindepth 1 -maxdepth 1 -type d | sort > cutout_list.txt
 parallel --bar -j ${NCPU} python ~/github/hapy/hapy/scripts/make_mstar_map.py {} --scheme virgo --overwrite :::: cutout_list.txt

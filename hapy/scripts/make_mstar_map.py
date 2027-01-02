@@ -2,32 +2,9 @@
 
 import argparse
 
+from hapy.utils.distances import get_scheme_distance
 from hapy.hatools.mstar import make_mstar_map
-from pathlib import Path
-import os
-import numpy as np
-from astropy.table import Table
 
-
-def get_velocity_from_scheme(cutout_dir, scheme="generic", tabledir=None):
-    cutout_dir = Path(cutout_dir)
-    vfid = cutout_dir.name.split("-")[0]
-
-    if scheme == "virgo":
-        if tabledir is None:
-            tabledir = Path(os.getenv("HOME")) / "research/Virgo/tables-north/v2"
-        else:
-            tabledir = Path(tabledir)
-
-        env = Table.read(tabledir / "vf_v2_environment.fits")
-        match = np.where(env["VFID"] == vfid)[0]
-
-        if len(match) == 0:
-            raise ValueError(f"Could not find {vfid} in vf_v2_environment.fits")
-
-        return float(env["Vcosmic"][match[0]])
-
-    return None
 
 def main():
     parser = argparse.ArgumentParser(
@@ -38,7 +15,8 @@ def main():
     parser.add_argument("--velocity", type=float, default=None, help="Velocity for distance, km/s")
     parser.add_argument("--distance-mpc", type=float, default=None, help="Distance in Mpc")
     parser.add_argument("--smoothing", type=int, default=15, help="Boxcar smoothing size")
-    parser.add_argument("--output-suffix", default="vcosmic", help="Output filename suffix")
+    parser.add_argument("--output-suffix", default=None,
+                        help="Output filename suffix. Default: vbest for --scheme virgo, otherwise vcosmic.")
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing output")
     parser.add_argument(
         "--scheme",
@@ -53,25 +31,19 @@ def main():
         help="Directory containing Virgo tables; used for --scheme virgo.",
     )
     args = parser.parse_args()
-    velocity = args.velocity
+    # an explicit --distance-mpc wins; otherwise virgo galaxies use Vbest
+    distance = args.distance_mpc
+    if distance is None:
+        distance = get_scheme_distance(args.cutout_dir, args.scheme, args.tabledir)
 
-    scheme_velocity = get_velocity_from_scheme(
-        args.cutout_dir,
-        scheme=args.scheme,
-        tabledir=args.tabledir,
-    )
-
-    if scheme_velocity is not None:
-        velocity = scheme_velocity
-
-    
+    suffix = args.output_suffix or ("vbest" if args.scheme == "virgo" else "vcosmic")
 
     out = make_mstar_map(
         args.cutout_dir,
-        velocity_kms=args.velocity,
-        distance_mpc=args.distance_mpc,
+        velocity_kms=args.velocity if distance is None else None,
+        distance_mpc=distance,
         smoothing=args.smoothing,
-        output_suffix=args.output_suffix,
+        output_suffix=suffix,
         overwrite=args.overwrite,
     )
 

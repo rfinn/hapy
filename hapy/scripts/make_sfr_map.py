@@ -1,35 +1,10 @@
 #!/usr/bin/env python
 
 import argparse
-import os
-from pathlib import Path
 
-import numpy as np
-from astropy.table import Table
 
+from hapy.utils.distances import get_scheme_distance
 from hapy.hatools.sfr import make_sfr_map
-
-
-def get_velocity_from_scheme(cutout_dir, scheme="generic", tabledir=None):
-    cutout_dir = Path(cutout_dir)
-    vfid = cutout_dir.name.split("-")[0]
-
-    if scheme == "virgo":
-        if tabledir is None:
-            tabledir = Path(os.getenv("HOME")) / "research/Virgo/tables-north/v2"
-        else:
-            tabledir = Path(tabledir)
-
-        envfile = tabledir / "vf_v2_environment.fits"
-        env = Table.read(envfile)
-
-        match = np.where(env["VFID"] == vfid)[0]
-        if len(match) == 0:
-            raise ValueError(f"Could not find {vfid} in {envfile}")
-
-        return float(env["Vcosmic"][match[0]])
-
-    return None
 
 
 def main():
@@ -43,7 +18,7 @@ def main():
         "--scheme",
         choices=["generic", "virgo", "agc"],
         default="generic",
-        help="Dataset scheme; virgo uses vf_v2_environment.fits Vcosmic.",
+        help="Dataset scheme; virgo uses Vbest from vf_v2_environment_vbest.fits.",
     )
 
     parser.add_argument(
@@ -87,21 +62,15 @@ def main():
 
     args = parser.parse_args()
 
-    velocity = args.velocity
-
-    scheme_velocity = get_velocity_from_scheme(
-        args.cutout_dir,
-        scheme=args.scheme,
-        tabledir=args.tabledir,
-    )
-
-    if scheme_velocity is not None:
-        velocity = scheme_velocity
+    # an explicit --distance-mpc wins; otherwise virgo galaxies use Vbest
+    distance = args.distance_mpc
+    if distance is None:
+        distance = get_scheme_distance(args.cutout_dir, args.scheme, args.tabledir)
 
     out = make_sfr_map(
         args.cutout_dir,
-        velocity_kms=velocity,
-        distance_mpc=args.distance_mpc,
+        velocity_kms=args.velocity if distance is None else None,
+        distance_mpc=distance,
         prefer=args.prefer,
         output_suffix=args.output_suffix,
         overwrite=args.overwrite,

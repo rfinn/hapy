@@ -25,6 +25,8 @@ from astropy.table import Column
 
 from pathlib import Path
 
+from hapy.utils.distances import VBEST_FILE, read_vbest
+
 
 #from hapy.utils.astro import KE_SFR_from_redshift
 
@@ -49,16 +51,6 @@ SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
 
 # this many saturated pixels near the center count as a saturated core
 MIN_SATURATED_CORE_PIXELS = 5
-
-
-# Virgo environment table, one row per VFID
-ENVIRONMENT_FILE = Path("~/research/Virgo/tables-north/v2/vf_v2_environment.fits")
-
-# distance for Virgo cluster members (Mei et al. 2007, ApJ, 655, 144)
-VIRGO_CLUSTER_DISTANCE_MPC = 16.5
-
-# Vcosmic in the environment table is distance * 74 km/s/Mpc
-VCOSMIC_H0 = 74.0
 
 
 # ----------------------------------------------------------------------
@@ -1179,44 +1171,32 @@ def get_halpha_flux_columns(tab, prefix=""):
     ]
 
 
-def get_distances(tab, environment_file=ENVIRONMENT_FILE):
+def get_distances(tab, environment_file=VBEST_FILE):
     """
     Return each galaxy's distance in Mpc, and where it comes from.
 
-    virgo_cluster : cluster_member in the environment table. Members get the
-                    cluster distance, because their velocities do not give one.
-    measured      : Vcosmic / 74, from a redshift-independent distance
-                    (Vmedian > 0, Steer et al. 2017)
-    flow_model    : Vcosmic / 74, from the Mould et al. (2000) flow model. It
-                    is unreliable near Virgo, where one velocity can match more
-                    than one distance.
-    velocity      : VR / 70, for galaxies that are not in the table
+    Distances are Vbest / 74 and the sources are Vbest_source (see
+    hapy.utils.distances). Galaxies without a Vbest use VR / 70, and their
+    source is "velocity". A Virgo table needs the Vbest file, so that a missing
+    file is not overlooked.
     """
     velocity = safe_float_array(tab, "VR")
     distance = np.where(velocity > 0, velocity, np.nan) / 70.0
     source = np.full(len(tab), "velocity", dtype="U13")
 
-    environment_file = Path(environment_file).expanduser()
     if "VFID" not in tab.colnames:
         return distance, source
-    if not environment_file.exists():
-        print(f"WARNING: {environment_file} not found; using VR / 70 for distances")
+    try:
+        best = read_vbest(environment_file)
+    except FileNotFoundError as err:
+        if "virgo" in set(safe_str_array(tab, "SCHEME")):
+            raise
+        print(f"WARNING: using VR / 70 for distances. {err}")
         return distance, source
 
-    env = Table.read(environment_file)
-    env_row = {vfid: i for i, vfid in enumerate(safe_str_array(env, "VFID"))}
-    rows = np.array([env_row.get(v, -1) for v in safe_str_array(tab, "VFID")])
-    found = rows >= 0
-
-    member = found & np.array(env["cluster_member"], dtype=bool)[rows]
-    vcosmic = safe_float_array(env, "Vcosmic")[rows]
-    measured = safe_float_array(env, "Vmedian")[rows] > 0
-    use_vcosmic = found & ~member & (vcosmic > 0)
-
-    distance[use_vcosmic] = vcosmic[use_vcosmic] / VCOSMIC_H0
-    source[use_vcosmic] = np.where(measured, "measured", "flow_model")[use_vcosmic]
-    distance[member] = VIRGO_CLUSTER_DISTANCE_MPC
-    source[member] = "virgo_cluster"
+    for i, vfid in enumerate(safe_str_array(tab, "VFID")):
+        if vfid in best:
+            distance[i], source[i] = best[vfid]
     return distance, source
 
 
@@ -1258,7 +1238,7 @@ def get_nii_filter_correction(trace, redshift, nii_ha):
     return (1 + nii_ha) * t_ha / (t_ha + nii_ha * t_nii)
 
 
-def apply_filter_corrections(tab, environment_file=ENVIRONMENT_FILE):
+def apply_filter_corrections(tab, environment_file=VBEST_FILE):
     """
     Correct Halpha fluxes for the filter transmission at each galaxy's velocity.
 
