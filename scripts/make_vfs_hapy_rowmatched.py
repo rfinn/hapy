@@ -52,7 +52,7 @@ def get_vfid_col(tab):
     raise ValueError("Could not find DUP_GALID, VFID, or TAG column.")
 
 
-def make_vfs_hapy_rowmatched(tab, n_vfs=6780):
+def make_vfs_hapy_rowmatched(tab, n_vfs=6780, all_vfids=None):
     """
     Make 6780-row HAPY table row-matched to VFS VFID order.
 
@@ -60,9 +60,13 @@ def make_vfs_hapy_rowmatched(tab, n_vfs=6780):
     HAPY column names are preserved.
     Adds:
       HAPY_HAS_OBS
-      HAPY_NOBS
+      HAPY_NOBS : number of observations of the galaxy
+
+    all_vfids : VFID of every observation, used for HAPY_NOBS. Pass this if the
+    duplicates were already removed from tab. Default: the VFIDs in tab.
     """
-    all_vfids = get_vfid_col(tab)
+    if all_vfids is None:
+        all_vfids = get_vfid_col(tab)
 
     if "USE_FOR_SCIENCE" in tab.colnames:
         use_tab = tab[np.array(tab["USE_FOR_SCIENCE"], dtype=bool)]
@@ -157,6 +161,9 @@ def main():
     # add additional columns
     tab = prepare_analysis_table(tab)
 
+    # count the observations before the duplicates are removed
+    all_vfids = get_vfid_col(tab)
+
     # get best duplicate    
     if 'BEST_DUPLICATE' in tab.colnames:
         tab = tab[tab['BEST_DUPLICATE']]
@@ -167,7 +174,7 @@ def main():
 
 
     
-    outtab = make_vfs_hapy_rowmatched(tab, n_vfs=args.n_vfs)
+    outtab = make_vfs_hapy_rowmatched(tab, n_vfs=args.n_vfs, all_vfids=all_vfids)
 
     from datetime import datetime
     today = datetime.now().strftime("%Y%m%d")

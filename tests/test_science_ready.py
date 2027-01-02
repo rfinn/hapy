@@ -106,6 +106,19 @@ def test_unobserved_galaxies_are_false(tmp_path):
     assert list(out["HAPY_HAS_OBS"]) == [False, True, False]
 
 
+def test_nobs_counts_duplicates(tmp_path, monkeypatch):
+    mod = load_rowmatched()
+    monkeypatch.setattr(mod, "prepare_analysis_table", lambda tab: tab)
+    Table({"VFID": ["VFID0001", "VFID0001", "VFID0002"],
+           "BEST_DUPLICATE": [True, False, True],
+           "USE_FOR_SCIENCE": [True, False, True]}).write(tmp_path / "in.fits")
+    outfile = tmp_path / "out.fits"
+    monkeypatch.setattr("sys.argv", ["x", str(tmp_path / "in.fits"), "--n-vfs", "4",
+                                     "--outfile", str(outfile)])
+    mod.main()
+    assert list(Table.read(outfile)["HAPY_NOBS"]) == [0, 2, 1, 0]
+
+
 def test_merge_date_works_for_any_year():
     get_merge_date = load_rowmatched().get_merge_date
     for date in ["20260628", "20261231", "20270105"]:
