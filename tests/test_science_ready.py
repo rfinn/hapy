@@ -106,6 +106,21 @@ def test_unobserved_galaxies_are_false(tmp_path):
     assert list(out["HAPY_HAS_OBS"]) == [False, True, False]
 
 
+@pytest.mark.parametrize("scores, ready, expected", [
+    ([1.0, 3.0], [True, True], (0, 0)),
+    ([1.0, 3.0], [False, True], (1, 0)),
+    ([1.0, 3.0], [False, False], (0, 0)),
+    ([1.0, 5.0, 3.0], [False, True, True], (2, 0)),
+    ([1.0, np.nan], [False, True], (0, 0)),
+])
+def test_choose_duplicate(scores, ready, expected):
+    path = SCRIPTS / "inspect_cs_images.py"
+    spec = importlib.util.spec_from_file_location("inspect_cs_images", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.choose_duplicate(scores, ready) == expected
+
+
 def test_nobs_counts_duplicates(tmp_path, monkeypatch):
     mod = load_rowmatched()
     monkeypatch.setattr(mod, "prepare_analysis_table", lambda tab: tab)

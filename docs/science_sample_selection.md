@@ -20,15 +20,19 @@
 | Column | True when |
 |---|---|
 | `SCIENCE_READY` | `HCLEAN`, `CATALOG_USE` is `CLEAN` or `USE`, and the r-band core is not saturated |
-| `HCLEAN` | `CLEAN` and the filter correction is 1.2 or less |
+| `HCLEAN` | `CLEAN` and the filter correction is 1.5 or less |
 | `CLEAN` | `CATALOG_USE` is not `CAUTION`, `TBD` or `EXCLUDE`, photometry and mask are OK, no more than 30% of the galaxy is masked or missing, and there is no bright-star flag |
-| `FILTER_WARNING` | the filter correction is above 1.2 |
+| `FILTER_WARNING` | the filter correction is above 1.5 |
 | `BLANK_BOK_R_CORE` | the r-band core is saturated |
 | `R_ZP_WARNING` | the R zero point is uncertain (HDI fields 20170520-p013 and 20170522-p016). R may be too bright, so the Halpha flux may be too low. This is only a warning and does not change `SCIENCE_READY` |
 | `QC_SCIENCE_READY` | the r-band and Halpha measurements are both well determined. This was called `SCIENCE_READY` before December 2026. It ignores `CATALOG_USE` and leaves out galaxies with weak Halpha |
 
 - The flags describe each observation. For one row per galaxy in the merged
   catalog, also require `USE_FOR_SCIENCE`.
+- `USE_FOR_SCIENCE` picks the duplicate with the best score (seeing, sky noise and
+  filter correction) among the `SCIENCE_READY` ones. If none is science ready, it
+  picks the best score of all. `DUP_NOTES` says when a better score was passed
+  over. Tags in `MANUAL_BEST_TAG` in `inspect_cs_images.py` override this.
 - Saturated cores are listed by `TAG` in `hapy/utils/saturated_r_cores.csv`.
   Add new ones there. `CORE_ALT_TAG` in the same file names the observation to
   use for total Halpha flux and sizes. It is blank when there isn't one. Results from new cutouts are also flagged when

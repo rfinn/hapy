@@ -68,6 +68,10 @@ MANUAL_BEST_TAG = {
     "VFID3296": "VFID3296-IC2450-BOK-20210316-VFID3299",
     # HDI field p013 has an uncertain R zero point (R_ZP_WARNING) (2027-01-02).
     "VFID2135": "VFID2135-KUG1350+399-HDI-20170522-p012",
+    # The science-ready MOS image has far too much Halpha in the center, compared
+    # with SDSS. Keep BOK, which has a saturated core, so that this galaxy stays
+    # out of the science-ready sample until MOS is checked (2027-01-02).
+    "VFID6486": "VFID6486-NGC5831-BOK-20220428-VFID6503",
 }
 
 def finite_median(tab, col):
@@ -281,6 +285,22 @@ def score_duplicate(row, norms=None):
     score += 0.05 * telescope_rank(row)
 
     return score
+
+def choose_duplicate(scores, ready):
+    """
+    Return (index of the observation to use, index of the best score).
+
+    The lowest score wins, but only science-ready observations are considered
+    if there are any. The score does not know about saturated cores or the
+    visual review.
+    """
+    scores = np.asarray(scores, dtype=float)
+    lowest = int(np.nanargmin(scores))
+    usable = np.asarray(ready, dtype=bool) & np.isfinite(scores)
+    if not usable.any():
+        return lowest, lowest
+    return int(np.nanargmin(np.where(usable, scores, np.nan))), lowest
+
 
 def score_duplicate_v1(row, norms=None):
     """
@@ -1282,6 +1302,10 @@ def main():
         best_rows = []
         group_rows = []
 
+        science_ready = np.array(
+            add_science_ready_columns(tab.copy())["SCIENCE_READY"], dtype=bool
+        )
+
         for galid in sorted(set(galids)):
             idx = np.where(galids == galid)[0]
 
@@ -1289,10 +1313,11 @@ def main():
                 continue
 
             rows = tab[idx]
+            lowest_local = 0
 
             if len(idx) > 1:
                 scores = np.array([score_duplicate(row, norms=norms) for row in rows])
-                best_local = int(np.nanargmin(scores))
+                best_local, lowest_local = choose_duplicate(scores, science_ready[idx])
                 mark_best = True
             else:
                 scores = np.array([np.nan])
@@ -1319,6 +1344,11 @@ def main():
             else:
                 manual_override = False
                 override_note = ""
+                if best_local != lowest_local:
+                    override_note = (
+                        f"{tab[idx[lowest_local]]['TAG']} has a better score "
+                        "but is not science ready"
+                    )
 
             best_tag = str(tab[best_global]["TAG"])
 
