@@ -5,8 +5,9 @@ import pytest
 
 from hapy.ellipse.clumps import ClumpDetectionConfig, analyze_halpha_clumps
 from hapy.ellipse.fixed_seeing import (
-    FLAG_NO_FOOTPRINT, FLAG_NO_SEEING, FLAG_POOR_SEEING, FixedSeeingConfig,
-    aperture_fraction, empty_columns, match_seeing, measure_fixed_seeing_clumps,
+    FLAG_EDGE_ON, FLAG_NO_FOOTPRINT, FLAG_NO_SEEING, FLAG_POOR_SEEING, FixedSeeingConfig,
+    aperture_fraction, empty_columns, match_seeing, measure_halpha_clumps,
+    measure_r_clumps,
 )
 
 PIXSCALE = 0.4
@@ -33,7 +34,7 @@ def galaxy(fwhm, noise=0.0):
 
 def run(fwhm=1.2, noise=0.0, h_scale=SCALE, **kwargs):
     r, h = galaxy(fwhm, noise)
-    return measure_fixed_seeing_clumps(
+    return measure_halpha_clumps(
         r, SCALE, fwhm, h * SCALE / h_scale, h_scale, fwhm, CENTER, PIXSCALE, **kwargs
     )
 
@@ -63,9 +64,9 @@ def test_smoothing_gives_the_fixed_seeing():
 def test_flags():
     assert run(2.6)["FLAG"] == FLAG_POOR_SEEING
     r, h = galaxy(1.2)
-    unknown = measure_fixed_seeing_clumps(r, SCALE, 1.2, h, SCALE, np.nan, CENTER, PIXSCALE)
+    unknown = measure_halpha_clumps(r, SCALE, 1.2, h, SCALE, np.nan, CENTER, PIXSCALE)
     assert unknown["OK"] and unknown["FLAG"] == FLAG_NO_SEEING
-    empty = measure_fixed_seeing_clumps(0 * r, SCALE, 1.2, h, SCALE, 1.2, CENTER, PIXSCALE)
+    empty = measure_halpha_clumps(0 * r, SCALE, 1.2, h, SCALE, 1.2, CENTER, PIXSCALE)
     assert empty["FLAG"] == FLAG_NO_FOOTPRINT and not empty["OK"]
 
 
@@ -78,7 +79,7 @@ def test_masked_and_saturated_pixels_are_left_out(kind):
 
 def test_galaxy_without_clumps():
     r, h = galaxy(1.2)
-    row = measure_fixed_seeing_clumps(
+    row = measure_halpha_clumps(
         r, SCALE, 1.2, 0 * h + 0.1, SCALE, 1.2, CENTER, PIXSCALE
     )
     assert row["OK"] and row["NCLUMP"] == 0
@@ -98,7 +99,7 @@ def test_aperture_fraction():
 def test_aperture_fractions_compare_the_two_bands():
     r, h = galaxy(1.2)
     h += 20 * r.max() * gaussian(100, 100, 1.2)
-    row = measure_fixed_seeing_clumps(r, SCALE, 1.2, h, SCALE, 1.2, CENTER, PIXSCALE)
+    row = measure_halpha_clumps(r, SCALE, 1.2, h, SCALE, 1.2, CENTER, PIXSCALE)
     assert row["APER_RADIUS_ARCSEC"] == 1.5 * FixedSeeingConfig.fwhm
     assert 0 < row["APER_FRAC_R"] < row["APER_FRAC_H"] < 1
     assert run()["APER_FRAC_H"] == pytest.approx(0, abs=0.01)
@@ -123,3 +124,72 @@ def test_native_clumps_still_use_the_image_noise():
     )
     fixed = analyze_halpha_clumps(h, footprint, 1, config=ClumpDetectionConfig(threshold=4.0))
     assert fixed.summary.threshold == 4.0
+
+
+def r_clumps(fwhm=1.2, noise=0.0, clumps=True, **kwargs):
+    r, _ = galaxy(fwhm, noise)
+    if clumps:
+        r += 4000 * sum(gaussian(*xy, fwhm) for xy in CLUMPS)
+    return measure_r_clumps(r, SCALE, fwhm, CENTER, PIXSCALE, **kwargs)
+
+
+def test_r_clumps_need_the_smooth_light_subtracted():
+    row = r_clumps()
+    assert set(row) == set(empty_columns("R"))
+    assert row["SMOOTH_SUBTRACTED"] and row["NCLUMP"] - row["NNUCLEAR"] == 3
+    kept = r_clumps(config=FixedSeeingConfig(subtract_smooth_light=False))
+    assert not kept["SMOOTH_SUBTRACTED"]
+    assert kept["FLUX_FRAC"] > 0.9
+
+
+def test_r_clump_fraction_is_low_for_a_smooth_galaxy():
+    smooth_galaxy, clumpy = r_clumps(clumps=False), r_clumps()
+    assert smooth_galaxy["NCLUMP"] == smooth_galaxy["NNUCLEAR"] == 1
+    assert smooth_galaxy["FLUX_FRAC"] < 0.1
+    assert clumpy["FLUX_FRAC"] > smooth_galaxy["FLUX_FRAC"]
+
+
+def test_r_clumps_do_not_depend_on_seeing_or_depth():
+    sharp, blurred = r_clumps(1.0), r_clumps(1.7, noise=0.5)
+    assert sharp["NCLUMP"] == blurred["NCLUMP"]
+    for name in ("FLUX_FRAC", "AREA_FRAC", "RFLUXWT_ARCSEC"):
+        assert blurred[name] == pytest.approx(sharp[name], rel=0.07)
+
+
+def test_edge_on_flag():
+    assert r_clumps(axis_ratio=0.2)["FLAG"] == FLAG_EDGE_ON
+    assert r_clumps(axis_ratio=0.6)["FLAG"] == 0
+
+
+def test_halpha_clumps_with_the_smooth_light_subtracted():
+    r, h = galaxy(1.2)
+    diffuse = measure_halpha_clumps(
+        r, SCALE, 1.2, h + r / 5, SCALE, 1.2, CENTER, PIXSCALE
+    )
+    assert diffuse["SUB_NCLUMP"] - diffuse["SUB_NNUCLEAR"] == 3
+    assert diffuse["SUB_FLUX_FRAC"] < diffuse["FLUX_FRAC"]
+    off = run(config=FixedSeeingConfig(subtract_smooth_light=False))
+    assert off["NCLUMP"] == 3 and off["SUB_NCLUMP"] == -1
+
+
+def test_run_analysis_fills_every_column(tmp_path):
+    from types import SimpleNamespace
+
+    from hapy.scripts.run_analysis import run_fixed_seeing_clumps
+
+    r, h = galaxy(1.2)
+    e = SimpleNamespace(
+        image=r, image2=h, uconversion1=SCALE, uconversion2=SCALE, xcenter=100,
+        ycenter=100, pixel_scale=PIXSCALE, boolmask=None, satmask=None,
+    )
+    row = {"R_FWHM_PSF": 1.2, "H_FWHM_PSF": 1.2, "FILTER_CORRECTION": 1.2, "ELLIP_BA": 0.7}
+    run_fixed_seeing_clumps(row, e, e, FixedSeeingConfig(), tmp_path, "a")
+    for prefix, band in (("RCL_FS_", "R"), ("HCL_FS_", "H"), ("CSGR_HCL_FS_", "H")):
+        assert row[prefix + "OK"]
+        assert {prefix + name for name in empty_columns(band)} <= set(row)
+    assert row["HCL_FS_NCLUMP"] == 3
+    assert len(list(tmp_path.glob("*.fits"))) == 3
+
+    e.image = None
+    run_fixed_seeing_clumps(row, e, None, FixedSeeingConfig(), tmp_path, "a")
+    assert row["RCL_FS_FLAG"] == 8
