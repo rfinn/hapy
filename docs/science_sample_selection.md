@@ -87,7 +87,7 @@ These columns use CS-gr inside R24, with the same corrections as `_CORR`.
   shift error. `_CORR_ERR` leaves out the continuum and filter errors and is about
   4 times smaller.
 - `FILTER_CORRECTION_FRACERR` is the fractional flux error from the filter shift,
-  which is uncertain by 2 Angstroms for INT and HDI and 4 for BOK and MOS. It is
+  which is uncertain by 4 Angstroms for BOK and 2 for the other telescopes. It is
   about 13% for INT galaxies with `FILTER_CORRECTION` above 1.2. Those galaxies
   still scatter more between duplicates than the full errors predict.
 - The sky noise is `CSGR_SKYSTD_PHYS`, scaled up for correlated noise and an

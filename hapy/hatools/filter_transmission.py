@@ -58,26 +58,29 @@ filter_center_width = {
 # HAPY fluxes compared with SDSS spectra give 8-11 A for WFC-Ha-197, and
 # INT/BOK pairs give 7-10 A for WFC-Ha-227 (2027-01-01).
 #
-# KPNO 4 nm filter (k1010): NOIRLab gives about 12 A at f/3.1 (KPNO 4-m, MOS)
-# and about 5 A at f/7.9 (WIYN 0.9-m, HDI).
-# https://noirlab.edu/science/images/kp1010
-# BOK (f/2.98) uses the same curve and nearly the same beam as MOS. HAPY fluxes
-# compared with SDSS spectra give 10-20 A for BOK.
+# KPNO 4 nm filter (k1010): NOIRLab gives about 12 A at f/3.1 (KPNO 4-m) and
+# about 5 A at f/7.9. https://noirlab.edu/science/images/kp1010
+# BOK (f/2.98) has nearly the same beam as the KPNO 4-m. HAPY fluxes compared
+# with SDSS spectra give 10-20 A for BOK.
+# MOS used the same filter on the WIYN 0.9-m, which has a slow beam. KPNO's f/7.9
+# model of the filter (k1010simf7p9.txt) is within 1 A of the laboratory curve,
+# and scaling the 4-m shift by the beam angle squared gives about 2 A.
+# HDI was also on the WIYN 0.9-m, but with its own 4 nm filter. 5 A may be too large.
 filter_shift = {
     'WFC-Ha-197.fits': 8.5,
     'WFC-Ha-227.fits': 8.5,
     '90prime-Ha+4nm.fits': 12.0,
-    'MOS-Ha+4nm.fits': 12.0,
+    'MOS-Ha+4nm.fits': 2.0,
     'HDI-Ha+4nm.fits': 5.0,
 }
 
-# Uncertainty in filter_shift (Angstrom). INT, BOK and MOS cover the range that
-# the SDSS comparisons above allow. HDI is a guess.
+# Uncertainty in filter_shift (Angstrom). INT and BOK cover the range that
+# the SDSS comparisons above allow. HDI and MOS are estimates.
 filter_shift_err = {
     'WFC-Ha-197.fits': 2.0,
     'WFC-Ha-227.fits': 2.0,
     '90prime-Ha+4nm.fits': 4.0,
-    'MOS-Ha+4nm.fits': 4.0,
+    'MOS-Ha+4nm.fits': 2.0,
     'HDI-Ha+4nm.fits': 2.0,
 }
 
