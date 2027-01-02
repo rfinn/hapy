@@ -53,6 +53,11 @@ SATURATED_CORE_FILE = Path(__file__).with_name("saturated_r_cores.csv")
 MIN_SATURATED_CORE_PIXELS = 5
 
 
+# [NII]/Halpha for galaxies with no prediction: the median of the Virgo sample.
+# A constant gives the same answer for one galaxy as for the whole table.
+TYPICAL_NII_HA_RATIO = 0.088
+
+
 # ----------------------------------------------------------------------
 # basic helpers
 # ----------------------------------------------------------------------
@@ -1206,16 +1211,14 @@ def predict_nii_ha_ratio(r_mag, distance_mpc):
 
     Uses the integrated relation of Kennicutt et al. (2008, ApJS, 178, 247),
     log([NII]/Halpha) = -0.173 M_B - 3.903, with an upper limit of 0.54.
-    Assumes M_B = M_r + 1. Galaxies without a magnitude or distance get the
-    median of the others.
+    Assumes M_B = M_r + 1. Galaxies without a magnitude or distance get
+    TYPICAL_NII_HA_RATIO.
     """
     r_mag = np.asarray(r_mag, dtype=float)
     distance_pc = np.asarray(distance_mpc, dtype=float) * 1e6
     abs_mag_b = r_mag - 5 * np.log10(distance_pc / 10.0) + 1.0
     ratio = np.minimum(10 ** (-0.173 * abs_mag_b - 3.903), 0.54)
-    good = np.isfinite(ratio)
-    fill = np.median(ratio[good]) if good.any() else 0.0
-    return np.where(good, ratio, fill)
+    return np.where(np.isfinite(ratio), ratio, TYPICAL_NII_HA_RATIO)
 
 
 def get_nii_filter_correction(trace, redshift, nii_ha):
@@ -1321,6 +1324,36 @@ def apply_filter_corrections(tab, environment_file=VBEST_FILE):
 
     tab["HAFLUX_FILTER_CORRECTED"] = np.isfinite(correction)
     return tab
+
+
+def get_halpha_map_correction(cutout_dir, is_csgr, environment_file=VBEST_FILE):
+    """
+    Corrections for one galaxy's continuum-subtracted image.
+
+    Uses the galaxy's *-results.ecsv from run_analysis and the same code as the
+    merged table. Returns a dictionary:
+
+    flux_correction : multiply the image by this to get total Halpha + [NII],
+                      as in the table. It allows for the filter correction that
+                      is already in CS-gr images.
+    nii_ha          : predicted [NII]/Halpha. Divide by 1 + nii_ha to get
+                      Halpha alone.
+    """
+    cutout_dir = Path(cutout_dir)
+    results = cutout_dir / f"{cutout_dir.name}-results.ecsv"
+    if not results.exists():
+        raise FileNotFoundError(f"{results} not found. Run run_analysis first.")
+
+    tab = apply_filter_corrections(
+        Table.read(results, format="ascii.ecsv"), environment_file
+    )
+    row = tab[-1]
+    correction = float(row["FILTER_CORRECTION"]) * float(row["NII_FILTER_CORRECTION"])
+    if is_csgr:
+        correction /= float(row["FILTER_CORRECTION_CSGR"])
+    if not (np.isfinite(correction) and correction > 0):
+        raise ValueError(f"No usable filter correction in {results}")
+    return {"flux_correction": correction, "nii_ha": float(row["NII_HA_RATIO"])}
 
 
 def add_science_ready_columns(

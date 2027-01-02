@@ -11,7 +11,7 @@ from astropy.wcs import WCS
 
 from hapy.scripts import make_mstar_map, make_sfr_map, make_vbest_table
 from hapy.utils.distances import VBEST_FILENAME, add_vbest, get_scheme_distance
-from hapy.utils.results_table import get_distances
+from hapy.utils.results_table import apply_filter_corrections, get_distances
 
 
 def make_env():
@@ -96,6 +96,14 @@ def make_cutout(path, vfid):
     header["PHOTZP"] = 25.0
     image = np.ones((20, 20))
     fits.writeto(cutout / f"{tag}-CS-gr.fits", image, header)
+    fits.writeto(cutout / f"{tag}-CS-ZP.fits", image, header)
+    Table({
+        "TAG": [tag], "VFID": [vfid], "SCHEME": ["virgo"], "VR": [2100.0],
+        "TELESCOPE": ["INT"], "HFILTER": ["Halpha"],
+        "HFILTER_FILENAME": ["WFC-Ha-197.fits"], "R24_MAG": [13.0],
+        "FILTER_CORRECTION": [1.1], "H_R24_FLUX_CGS": [1.0],
+        "CSGR_H_R24_FLUX_CGS": [1.0],
+    }).write(cutout / f"{tag}-results.ecsv", format="ascii.ecsv")
     fits.writeto(cutout / "legacy" / f"{tag}-legacy-20-r-ha.fits", image, header)
     fits.writeto(cutout / "legacy" / f"{tag}-legacy-20-gr-smooth.fits", 0.5 * image, header)
     (cutout / "metadata.json").write_text(json.dumps({
@@ -121,3 +129,33 @@ def test_maps_use_vbest(tabledir, monkeypatch, vfid, distance):
         run(module, monkeypatch, cutout, *options,
             "--distance-mpc", 2 * distance)
         assert np.allclose(fits.getdata(output), 4 * data)
+
+
+@pytest.mark.parametrize("image, flux", [
+    ("csgr", "CSGR_H_R24_FLUX_CGS"), ("cszp", "H_R24_FLUX_CGS"),
+])
+def test_sfr_map_matches_the_table_without_nii(tabledir, monkeypatch, image, flux):
+    cutout = make_cutout(tabledir, "VFID0002")
+    output = cutout / f"{cutout.name}-sfr.fits"
+    run(make_sfr_map, monkeypatch, cutout, "--distance-mpc", 30, "--prefer", image)
+    plain, header = fits.getdata(output, header=True)
+    assert not header["SFRHAONL"]
+
+    run(make_sfr_map, monkeypatch, cutout, "--distance-mpc", 30, "--prefer", image,
+        "--scheme", "virgo", "--tabledir", tabledir, "--overwrite")
+    corrected, header = fits.getdata(output, header=True)
+
+    # the table flux started at 1, so it is the correction
+    results = Table.read(cutout / f"{cutout.name}-results.ecsv")
+    table = apply_filter_corrections(results, tabledir / VBEST_FILENAME)[0]
+    assert header["SFRHAONL"]
+    assert header["SFRFCOR"] == pytest.approx(table[flux])
+    assert header["SFRNIIHA"] == pytest.approx(table["NII_HA_RATIO"])
+    assert np.allclose(corrected, plain * table[flux] / (1 + table["NII_HA_RATIO"]))
+
+
+def test_sfr_map_needs_results(tabledir, monkeypatch):
+    cutout = make_cutout(tabledir, "VFID0002")
+    (cutout / f"{cutout.name}-results.ecsv").unlink()
+    with pytest.raises(FileNotFoundError, match="run_analysis"):
+        run(make_sfr_map, monkeypatch, cutout, "--scheme", "virgo", "--tabledir", tabledir)

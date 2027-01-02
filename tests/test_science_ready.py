@@ -11,6 +11,7 @@ from astropy.table import Table
 
 from hapy.hatools.filter_transmission import smooth_for_beam
 from hapy.utils.results_table import (
+    TYPICAL_NII_HA_RATIO,
     add_science_ready_columns,
     apply_filter_corrections,
     correct_saturated_limits,
@@ -177,7 +178,7 @@ def test_nii_ratio():
     ratio = predict_nii_ha_ratio([13.494, 5.0, np.nan], [50.0, 50.0, 50.0])
     assert ratio[0] == pytest.approx(10 ** (0.173 * 19 - 3.903), rel=0.01)
     assert ratio[1] == 0.54
-    assert ratio[2] == pytest.approx(np.median(ratio[:2]))
+    assert ratio[2] == TYPICAL_NII_HA_RATIO
 
 
 def test_nii_filter_correction():

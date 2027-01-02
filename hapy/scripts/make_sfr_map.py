@@ -1,10 +1,12 @@
 #!/usr/bin/env python
 
 import argparse
+from functools import partial
+from pathlib import Path
 
-
-from hapy.utils.distances import get_scheme_distance
 from hapy.hatools.sfr import make_sfr_map
+from hapy.utils.distances import VBEST_FILENAME, VIRGO_TABLE_DIR, get_scheme_distance
+from hapy.utils.results_table import get_halpha_map_correction
 
 
 def main():
@@ -18,7 +20,8 @@ def main():
         "--scheme",
         choices=["generic", "virgo", "agc"],
         default="generic",
-        help="Dataset scheme; virgo uses Vbest from vf_v2_environment_vbest.fits.",
+        help="Dataset scheme; virgo uses Vbest from vf_v2_environment_vbest.fits, "
+        "and corrects the flux for the filter and [NII] (needs run_analysis results).",
     )
 
     parser.add_argument(
@@ -67,6 +70,11 @@ def main():
     if distance is None:
         distance = get_scheme_distance(args.cutout_dir, args.scheme, args.tabledir)
 
+    get_correction = None
+    if args.scheme == "virgo":
+        vbest_file = Path(args.tabledir or VIRGO_TABLE_DIR) / VBEST_FILENAME
+        get_correction = partial(get_halpha_map_correction, environment_file=vbest_file)
+
     out = make_sfr_map(
         args.cutout_dir,
         velocity_kms=args.velocity if distance is None else None,
@@ -74,6 +82,7 @@ def main():
         prefer=args.prefer,
         output_suffix=args.output_suffix,
         overwrite=args.overwrite,
+        get_correction=get_correction,
     )
 
     print(f"Wrote {out}")

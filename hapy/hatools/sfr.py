@@ -58,11 +58,17 @@ def make_sfr_map(
     prefer="csgr",
     output_suffix="",
     overwrite=True,
+    get_correction=None,
 ):
     """
     Make linear SFR map from HAPY continuum-subtracted Halpha image.
 
     Output units are Msun/yr per pixel.
+
+    get_correction(cutout_dir, is_csgr) returns flux_correction and nii_ha (see
+    hapy.utils.results_table.get_halpha_map_correction). The SFR calibration is
+    for Halpha alone, so the corrected flux is divided by 1 + nii_ha. Without
+    get_correction, the map still includes [NII].
     """
     cutout_dir = Path(cutout_dir)
     tag = cutout_dir.name
@@ -121,6 +127,14 @@ def make_sfr_map(
     dnu = 3.0e18 * filter_width / filter_center**2
     lum_scale = 4.0 * np.pi * dist_cm**2
     sfr_scale = fnu_scale * dnu * lum_scale / (10.0 ** KE12_LOG_SFR_FACTOR)
+
+    if get_correction is not None:
+        correction = get_correction(cutout_dir, ha_file.name.endswith("-CS-gr.fits"))
+        flux_correction, nii_ha = correction["flux_correction"], correction["nii_ha"]
+        sfr_scale *= flux_correction / (1.0 + nii_ha)
+        hdr["SFRFCOR"] = (flux_correction, "Filter and [NII] correction applied")
+        hdr["SFRNIIHA"] = (nii_ha, "Predicted [NII]/Ha, removed by 1/(1+ratio)")
+    hdr["SFRHAONL"] = (get_correction is not None, "SFR is from Halpha without [NII]")
 
     sfr = data * sfr_scale
 

@@ -173,6 +173,8 @@ python ~/github/hapy/hapy/scripts/make_vbest_table.py
 
 This writes `vf_v2_environment_vbest.fits` next to `vf_v2_environment.fits`, which it does not change.
 
+Run `make_sfr_map.py` after `run_analysis` (and `make_vbest_table.py`), because it reads each galaxy's `*-results.ecsv`. It applies the same filter and [NII] corrections as the merged table, then removes [NII], so the SFR is from Halpha alone.
+
 ```bash
 find cutouts -mindepth 1 -maxdepth 1 -type d | sort > cutout_list.txt
 parallel --bar -j ${NCPU} python ~/github/hapy/hapy/scripts/make_mstar_map.py {} --scheme virgo --overwrite :::: cutout_list.txt
