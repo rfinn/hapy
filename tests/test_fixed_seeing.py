@@ -6,7 +6,7 @@ import pytest
 from hapy.ellipse.clumps import ClumpDetectionConfig, analyze_halpha_clumps
 from hapy.ellipse.fixed_seeing import (
     FLAG_NO_FOOTPRINT, FLAG_NO_SEEING, FLAG_POOR_SEEING, FixedSeeingConfig,
-    empty_columns, match_seeing, measure_fixed_seeing_clumps,
+    aperture_fraction, empty_columns, match_seeing, measure_fixed_seeing_clumps,
 )
 
 PIXSCALE = 0.4
@@ -57,7 +57,7 @@ def test_results_do_not_depend_on_seeing_depth_or_flux_scale():
 
 def test_smoothing_gives_the_fixed_seeing():
     matched = match_seeing(gaussian(100, 100, 1.2), 1.2, BAD, PIXSCALE, FixedSeeingConfig())
-    assert matched.max() == pytest.approx(gaussian(100, 100, 2.0).max(), rel=0.02)
+    assert matched.max() == pytest.approx(gaussian(100, 100, FixedSeeingConfig.fwhm).max(), rel=0.02)
 
 
 def test_flags():
@@ -83,6 +83,29 @@ def test_galaxy_without_clumps():
     )
     assert row["OK"] and row["NCLUMP"] == 0
     assert row["FLUX_SUM"] == row["FLUX_FRAC"] == row["AREA_FRAC"] == 0
+
+
+def test_aperture_fraction():
+    flat = np.ones(BAD.shape)
+    usable = BAD.copy()
+    usable[60:141, 60:141] = True
+    fraction = aperture_fraction(flat, usable, CENTER, 8, 0.9)
+    assert fraction == pytest.approx(np.pi * 64 / usable.sum())
+    usable[92:101, 92:109] = False
+    assert np.isnan(aperture_fraction(flat, usable, CENTER, 8, 0.9))
+
+
+def test_aperture_fractions_compare_the_two_bands():
+    r, h = galaxy(1.2)
+    h += 20 * r.max() * gaussian(100, 100, 1.2)
+    row = measure_fixed_seeing_clumps(r, SCALE, 1.2, h, SCALE, 1.2, CENTER, PIXSCALE)
+    assert row["APER_RADIUS_ARCSEC"] == 1.5 * FixedSeeingConfig.fwhm
+    assert 0 < row["APER_FRAC_R"] < row["APER_FRAC_H"] < 1
+    assert run()["APER_FRAC_H"] == pytest.approx(0, abs=0.01)
+    saturated = BAD.copy()
+    saturated[95:106, 95:106] = True
+    row = run(satmask=saturated)
+    assert np.isnan(row["APER_FRAC_R"]) and np.isnan(row["APER_FRAC_H"])
 
 
 def test_outputs_are_saved(tmp_path):

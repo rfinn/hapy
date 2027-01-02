@@ -1,5 +1,5 @@
 """
-H-alpha clumps at a fixed seeing and a fixed surface brightness limit.
+H-alpha clumps and nuclear light fractions at a fixed seeing and fixed limits.
 
 The HCL_ measurements use each image at its own seeing, with a limit set by its own
 noise. That keeps the full detail of each image, but the results differ between
@@ -8,6 +8,7 @@ repeat observations. The measurements here are made for comparing galaxies:
 1. Smooth r and H-alpha to the same seeing in every image.
 2. Use the pixels above a fixed r-band surface brightness as the galaxy footprint.
 3. Find H-alpha clumps above a fixed surface brightness.
+4. Measure the fraction of the r and H-alpha light in one central aperture.
 
 Column names start with HCL_FS_ (CS-ZP) and CSGR_HCL_FS_ (CS-gr). See docs/clumps.md.
 """
@@ -20,6 +21,7 @@ from pathlib import Path
 import numpy as np
 from astropy.io import fits
 from astropy.stats import gaussian_sigma_to_fwhm, sigma_clipped_stats
+from photutils.aperture import CircularAperture
 from photutils.segmentation import detect_sources
 from scipy.ndimage import binary_dilation, find_objects, gaussian_filter
 
@@ -35,15 +37,19 @@ FLAG_FAILED = 8
 class FixedSeeingConfig:
     """Surface brightnesses are in erg/s/cm2/arcsec2, and seeing in arcsec."""
 
-    # 80% of the science-ready H-alpha images have seeing this good or better.
-    fwhm: float = 2.0
+    # About 90% of the science-ready galaxies have H-alpha seeing this good or better.
+    fwhm: float = 2.25
     # An image is always smoothed by at least this much. Otherwise an image that
     # already has the fixed seeing would keep its full pixel-to-pixel noise.
     min_kernel_fwhm: float = 1.0
 
     footprint_sb: float = 1.2e-15
     clump_sb: float = 1.5e-16
+
+    # Sets the radius of both the nuclear clumps and the central aperture.
     nuclear_radius_fwhm: float = 1.5
+    # The aperture fractions are NaN if less of the aperture than this is usable.
+    min_aperture_coverage: float = 0.9
 
 
 COUNTS = {"NCLUMP": "n_clumps", "NNUCLEAR": "n_nuclear"}
@@ -66,6 +72,7 @@ RADII = {
     "RFLUXWT_ARCSEC": "rfluxwt_pix",
     "RBRIGHT_ARCSEC": "rbright_pix",
 }
+APERTURE = ("APER_RADIUS_ARCSEC", "APER_FRAC_R", "APER_FRAC_H")
 AREAS = {"AREA_ARCSEC2": "clump_area_pix", "FOOTPRINT_AREA_ARCSEC2": "footprint_area_pix"}
 
 
@@ -74,6 +81,7 @@ def empty_columns():
     row = {"OK": False, "FLAG": 0, "FWHM_ARCSEC": np.nan, "LIMIT_SB": np.nan}
     row.update({name: -1 for name in COUNTS})
     row.update({name: np.nan for name in [*FLUXES, *AREAS, *RADII]})
+    row.update({name: np.nan for name in APERTURE})
     row.update({"LIMIT_SNR": np.nan, "SEGMAP": ""})
     return row
 
@@ -109,6 +117,29 @@ def find_footprint(r_matched, limit, mask, center, pixel_scale, max_offset=3.0):
     return segm.data == segm.data[y[nearest], x[nearest]]
 
 
+def aperture_fraction(image, usable, center, radius, min_coverage):
+    """
+    Fraction of the light in the usable pixels that is inside a central aperture.
+
+    Parameters
+    ----------
+    image : 2D array
+    usable : 2D bool array
+        The galaxy footprint without bad pixels. Its total light is the denominator.
+    center, radius : tuple, float
+        Aperture center (x, y) and radius in pixels.
+    min_coverage : float
+        Return NaN if a smaller fraction of the aperture is usable.
+    """
+    weights = CircularAperture(center, radius).to_mask(method="exact").to_image(image.shape)
+    total = image[usable].sum()
+    if weights is None or total <= 0:
+        return np.nan
+    if weights[usable].sum() < min_coverage * np.pi * radius**2:
+        return np.nan
+    return float((image * weights)[usable].sum() / total)
+
+
 def measure_fixed_seeing_clumps(
     r_image,
     r_scale,
@@ -125,7 +156,7 @@ def measure_fixed_seeing_clumps(
     basename="hapy",
 ):
     """
-    Measure the H-alpha clumps of one galaxy at the fixed seeing.
+    Measure the clumps and aperture fractions of one galaxy at the fixed seeing.
 
     Parameters
     ----------
@@ -178,6 +209,7 @@ def measure_fixed_seeing_clumps(
 
     h_matched = match_seeing(h_image, h_fwhm, h_bad, pixel_scale, config)
     limit = config.clump_sb * pixel_scale**2 / h_scale
+    nuclear_radius = config.nuclear_radius_fwhm * config.fwhm
     seeing_disk = np.pi / 4 * (config.fwhm / pixel_scale) ** 2
     result = analyze_halpha_clumps(
         h_matched,
@@ -186,7 +218,7 @@ def measure_fixed_seeing_clumps(
         mask=h_bad,
         xcenter=center[0],
         ycenter=center[1],
-        nuclear_radius_pix=config.nuclear_radius_fwhm * config.fwhm / pixel_scale,
+        nuclear_radius_pix=nuclear_radius / pixel_scale,
         config=ClumpDetectionConfig(
             threshold=limit, npixels=max(5, int(seeing_disk)), find_peaks=False
         ),
@@ -204,6 +236,14 @@ def measure_fixed_seeing_clumps(
         row[name] = float(getattr(summary, attr)) * pixel_scale
     for name, attr in AREAS.items():
         row[name] = float(getattr(summary, attr)) * pixel_scale**2
+
+    # The same pixels in both bands, so the two fractions can be compared.
+    usable = footprint & ~h_bad
+    row["APER_RADIUS_ARCSEC"] = nuclear_radius
+    for name, image in (("APER_FRAC_R", r_matched), ("APER_FRAC_H", h_matched)):
+        row[name] = aperture_fraction(
+            image, usable, center, nuclear_radius / pixel_scale, config.min_aperture_coverage
+        )
 
     near_galaxy = binary_dilation(footprint, iterations=int(5 / pixel_scale))
     sky = h_matched[~near_galaxy & ~h_bad]
