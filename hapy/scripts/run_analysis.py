@@ -43,6 +43,7 @@ from hapy.hatools.utils import zp_scale_r_to_ha
 #from hapy.utils.logging_utils import setup_logging
 
 from hapy.ellipse.profile_summary import summarize_dual_profiles
+from hapy.utils.csgr_continuum_scale import get_continuum_scale
 
 
 def copy_image2_fields_to_row(e, row, prefix):
@@ -2993,6 +2994,7 @@ def main():
         csgr_ok = make_cs_gr_image(
             cutdir=cutdir,
             maskfile=mask_fits,
+            contscale=get_continuum_scale(tag),
             overwrite=True,
             auto_contscale=False,
         )
